@@ -1,0 +1,26 @@
+{
+  # Internal CA for LAN HTTPS (camera / NFC require secure context)
+  local_certs
+}
+
+{$HOMESTOCK_HOST:homestock.home} {
+  encode gzip
+
+  header {
+    Referrer-Policy "same-origin"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Permissions-Policy "camera=(self), microphone=(), geolocation=(), nfc=(self)"
+    -Server
+  }
+
+  handle /api/* {
+    reverse_proxy api:3000
+  }
+
+  handle {
+    root * /srv
+    try_files {path} /index.html
+    file_server
+  }
+}

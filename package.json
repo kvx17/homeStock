@@ -1,0 +1,18 @@
+{
+  "name": "homestock",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @homestock/api --filter @homestock/web run dev",
+    "build": "pnpm -r run build",
+    "build:shared": "pnpm --filter @homestock/shared run build",
+    "build:api": "pnpm --filter @homestock/api run build",
+    "build:web": "pnpm --filter @homestock/web run build",
+    "test": "pnpm --filter @homestock/api run test",
+    "lint": "pnpm -r run lint --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,55 @@
+export const SCHEMA_VERSION = 1;
+export const MAX_CONTAINER_DEPTH = 12;
+export const MAX_MEDIA_PER_OWNER = 20;
+export const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+export const HOUSEHOLD_MEDIA_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
+export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
+export const SESSION_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1000;
+export const SESSION_COOKIE = 'hs_session';
+export const CSRF_HEADER = 'x-homestock-csrf';
+
+export const CONTAINER_KINDS = [
+  'wardrobe',
+  'drawer',
+  'box',
+  'shelf',
+  'compartment',
+  'pantry',
+  'other',
+] as const;
+
+export const FIELD_TYPES = [
+  'text',
+  'number',
+  'boolean',
+  'date',
+  'select',
+  'multiselect',
+] as const;
+
+export const MEMBERSHIP_ROLES = ['admin', 'member'] as const;
+
+export const STOCK_UNITS = ['piece', 'g', 'ml', 'kg', 'l'] as const;
+
+export const MOVEMENT_TYPES = ['add', 'consume', 'adjust', 'waste', 'move'] as const;
+
+export const MARKET_KINDS = ['grocery', 'pharmacy', 'other'] as const;
+
+export const MARKET_PRESETS = [
+  { key: 'billa', name: 'Billa', kind: 'grocery' as const },
+  { key: 'kaufland', name: 'Kaufland', kind: 'grocery' as const },
+  { key: 'lidl', name: 'Lidl', kind: 'grocery' as const },
+  { key: 'tesco', name: 'Tesco', kind: 'grocery' as const },
+  { key: 'coop', name: 'Coop Jednota', kind: 'grocery' as const },
+  { key: 'dm', name: 'dm', kind: 'pharmacy' as const },
+  { key: 'drmax', name: 'Dr. Max', kind: 'pharmacy' as const },
+  { key: '101', name: '101 Drogérie', kind: 'pharmacy' as const },
+  { key: 'teta', name: 'Teta', kind: 'pharmacy' as const },
+] as const;
+
+export const CATALOG_SOURCES = [
+  'openfoodfacts',
+  'openbeautyfacts',
+  'openproductsfacts',
+  'manual_global',
+] as const;

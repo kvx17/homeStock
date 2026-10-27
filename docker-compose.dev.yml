@@ -1,0 +1,24 @@
+services:
+  mongo:
+    image: mongo:7.0.16
+    pull_policy: missing
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_dev_data:/data/db
+      - ./docker/mongo/dev-init.sh:/dev-init.sh:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - dev
+
+volumes:
+  mongo_dev_data:
+
+networks:
+  dev:
