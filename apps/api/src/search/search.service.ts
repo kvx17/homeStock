@@ -3,11 +3,15 @@ import { buildSearchText, foldDiacritics, looksLikeBarcode, normalizeBarcode } f
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
 import type { HouseholdScope } from '../database/types';
+import { CatalogService } from '../catalog/catalog.service';
 import { ProductsService } from '../products/products.service';
 
 @Injectable()
 export class SearchService {
-  constructor(@Inject(ProductsService) private readonly products: ProductsService) {}
+  constructor(
+    @Inject(ProductsService) private readonly products: ProductsService,
+    @Inject(CatalogService) private readonly catalog: CatalogService,
+  ) {}
 
   private c() {
     return cols(getDb());
@@ -22,6 +26,19 @@ export class SearchService {
           query: q,
           barcode: lookup,
           food: lookup.product ? [lookup.product] : [],
+          catalog: lookup.catalog
+            ? [
+                {
+                  barcode: lookup.catalog.barcode,
+                  name: lookup.catalog.name,
+                  brand: lookup.catalog.brand,
+                  quantityLabel: lookup.catalog.quantityLabel,
+                  nutriScore: lookup.catalog.nutriScore,
+                  source: lookup.catalog.source,
+                  attribution: lookup.catalog.attribution,
+                },
+              ]
+            : [],
           items: [],
           places: [],
           shopping: [],
@@ -34,7 +51,7 @@ export class SearchService {
     const contains = new RegExp(escapeRegex(needle));
     const hid = scope.householdId;
 
-    const [food, items, containers, rooms, shopping] = await Promise.all([
+    const [food, items, containers, rooms, shopping, catalog] = await Promise.all([
       this.c()
         .products.find({ householdId: hid, searchText: contains })
         .limit(20)
@@ -54,12 +71,11 @@ export class SearchService {
       this.c()
         .shoppingItems.find({
           householdId: hid,
-          $or: [
-            { label: { $regex: contains, $options: 'i' } },
-          ],
+          $or: [{ label: { $regex: contains, $options: 'i' } }],
         })
         .limit(10)
         .toArray(),
+      this.catalog.searchFood(q, 12),
     ]);
 
     // Enrich places with breadcrumbs
@@ -101,10 +117,17 @@ export class SearchService {
     food.sort((a, b) => score(a.searchText, prefix) - score(b.searchText, prefix));
     items.sort((a, b) => score(a.searchText, prefix) - score(b.searchText, prefix));
 
+    // Drop OFF hits already present as household products (same barcode)
+    const ownedBarcodes = new Set(
+      food.map((p) => p.barcode).filter((b): b is string => typeof b === 'string'),
+    );
+    const catalogFresh = catalog.filter((h) => !ownedBarcodes.has(h.barcode));
+
     return {
       query: q,
       folded: needle,
       food,
+      catalog: catalogFresh,
       items,
       places,
       shopping,

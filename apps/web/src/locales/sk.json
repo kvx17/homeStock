@@ -5,6 +5,8 @@
     "food": "Potraviny",
     "house": "Domácnosť",
     "search": "Hľadať",
+    "searchFoodHint": "Hľadajte potraviny, veci alebo čiarový kód",
+    "openFoodFacts": "Open Food Facts",
     "scan": "Skenovať",
     "shopping": "Nákup",
     "settings": "Nastavenia",
@@ -93,7 +95,13 @@
     "tags": "Značky",
     "noNfc": "NFC nie je na tomto zariadení/prehliadači dostupné",
     "scanHint": "Namierte na čiarový alebo QR kód",
+    "scanWedgeHint": "Načítajte čítačkou alebo zadajte kód",
+    "scanNeedsHttps": "Kamera vyžaduje HTTPS. Otvorte Network URL z Vite (https://…) a prijatie certifikátu, alebo použite USB čítačku / zadajte kód nižšie.",
+    "cameraDenied": "Prístup ku kamere bol odmietnutý",
+    "startCamera": "Spustiť kameru",
+    "stopCamera": "Zastaviť kameru",
     "addStock": "Pridať na sklad",
     "torch": "Svetlo"
   }
 }
+

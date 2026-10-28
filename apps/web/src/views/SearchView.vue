@@ -1,36 +1,141 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '../api';
+import { useBarcodeScanner } from '../composables/useBarcodeScanner';
 
 const { t } = useI18n();
+const router = useRouter();
 const q = ref('');
 const result = ref<any>(null);
+const error = ref('');
+const adding = ref<string | null>(null);
+const cameraStatus = ref('');
 let timer: number | undefined;
+
+function onScannedCode(code: string) {
+  q.value = code.trim();
+  cameraStatus.value = code;
+}
+
+const {
+  video,
+  cameraOn,
+  startCamera,
+  stopCamera,
+  toggleTorch,
+} = useBarcodeScanner(onScannedCode);
+
+async function beginCamera() {
+  const result = await startCamera();
+  if (!result.ok) {
+    if (result.reason === 'https') cameraStatus.value = t('app.scanNeedsHttps');
+    else if (result.reason === 'denied')
+      cameraStatus.value = t('app.cameraDenied') + (result.error ? ' — ' + result.error : '');
+    else cameraStatus.value = result.error || t('app.cameraDenied');
+    return;
+  }
+  cameraStatus.value = t('app.scanHint');
+}
 
 watch(q, (value) => {
   window.clearTimeout(timer);
   if (!value.trim()) {
     result.value = null;
+    error.value = '';
     return;
   }
   timer = window.setTimeout(async () => {
-    result.value = await api(`/search?q=${encodeURIComponent(value.trim())}`);
+    try {
+      error.value = '';
+      result.value = await api(`/search?q=${encodeURIComponent(value.trim())}`);
+    } catch (e) {
+      result.value = null;
+      error.value = String(e);
+    }
   }, 200);
 });
+
+async function addFromCatalog(hit: {
+  barcode: string;
+  name: string;
+  brand?: string;
+}) {
+  if (adding.value) return;
+  adding.value = hit.barcode;
+  try {
+    const product = await api<any>('/products', {
+      method: 'POST',
+      json: {
+        name: hit.name,
+        barcode: hit.barcode,
+        brand: hit.brand,
+      },
+    });
+    await router.push(`/food/products/${product.id}`);
+  } catch (e) {
+    error.value = String(e);
+  } finally {
+    adding.value = null;
+  }
+}
 </script>
 
 <template>
   <div class="stack">
     <h2>{{ t('app.search') }}</h2>
-    <input v-model="q" autofocus :placeholder="t('app.search')" />
+    <div class="row" style="align-items:stretch">
+      <input
+        v-model="q"
+        autofocus
+        style="flex:1"
+        :placeholder="t('app.searchFoodHint')"
+      />
+      <button
+        v-if="!cameraOn"
+        type="button"
+        class="primary"
+        :title="t('app.startCamera')"
+        @click="beginCamera"
+      >
+        {{ t('app.scan') }}
+      </button>
+      <button v-else type="button" @click="stopCamera">{{ t('app.stopCamera') }}</button>
+      <button v-if="cameraOn" type="button" @click="toggleTorch">{{ t('app.torch') }}</button>
+    </div>
+
+    <video v-show="cameraOn" ref="video" class="scan-video" playsinline muted autoplay />
+    <p v-if="cameraStatus" class="muted">{{ cameraStatus }}</p>
+
+    <p v-if="error" class="muted">{{ error }}</p>
     <template v-if="result">
       <section v-if="result.food?.length" class="card stack">
         <strong>{{ t('app.food') }}</strong>
         <RouterLink v-for="p in result.food" :key="p.id" :to="`/food/products/${p.id}`">
           {{ p.name }}
+          <span v-if="p.brand" class="muted"> · {{ p.brand }}</span>
         </RouterLink>
+      </section>
+      <section v-if="result.catalog?.length" class="card stack">
+        <strong>{{ t('app.openFoodFacts') }}</strong>
+        <div v-for="c in result.catalog" :key="c.barcode" class="row" style="align-items:center;gap:8px">
+          <div style="flex:1;min-width:0">
+            <div>{{ c.name }}</div>
+            <p class="muted" style="margin:0">
+              <span v-if="c.brand">{{ c.brand }} · </span>{{ c.barcode }}
+              <span v-if="c.quantityLabel"> · {{ c.quantityLabel }}</span>
+            </p>
+          </div>
+          <button
+            class="primary"
+            :disabled="adding === c.barcode"
+            @click="addFromCatalog(c)"
+          >
+            {{ t('app.add') }}
+          </button>
+        </div>
+        <p class="muted" style="margin:0;font-size:0.85em">{{ t('app.attribution') }}</p>
       </section>
       <section v-if="result.items?.length" class="card stack">
         <strong>{{ t('app.items') }}</strong>
@@ -55,7 +160,12 @@ watch(q, (value) => {
         <div v-for="s in result.shopping" :key="s.id">{{ s.label || s.productId }}</div>
       </section>
       <div
-        v-if="!result.food?.length && !result.items?.length && !result.places?.length"
+        v-if="
+          !result.food?.length &&
+          !result.catalog?.length &&
+          !result.items?.length &&
+          !result.places?.length
+        "
         class="muted"
       >
         {{ t('app.empty') }}

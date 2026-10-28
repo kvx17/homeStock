@@ -5,6 +5,8 @@
     "food": "Food",
     "house": "House",
     "search": "Search",
+    "searchFoodHint": "Search food, items, or a barcode",
+    "openFoodFacts": "Open Food Facts",
     "scan": "Scan",
     "shopping": "Shopping",
     "settings": "Settings",
@@ -93,7 +95,13 @@
     "tags": "Tags",
     "noNfc": "NFC is not available on this device/browser",
     "scanHint": "Point at a barcode or QR code",
+    "scanWedgeHint": "Scan with a reader or type a barcode",
+    "scanNeedsHttps": "Camera needs HTTPS. Open the Network URL shown by Vite (https://…) and accept the certificate, or use a USB barcode scanner / type the code below.",
+    "cameraDenied": "Camera permission denied",
+    "startCamera": "Start camera",
+    "stopCamera": "Stop camera",
     "addStock": "Add to stock",
     "torch": "Torch"
   }
 }
+

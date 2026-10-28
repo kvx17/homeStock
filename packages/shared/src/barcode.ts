@@ -1,6 +1,7 @@
 /** Normalize and validate retail barcodes (EAN-8/13, UPC-A). */
 
 export function normalizeBarcode(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
   const digits = raw.replace(/[\s-]/g, '').replace(/[^0-9]/g, '');
   if (!digits) return null;
   let code = digits;

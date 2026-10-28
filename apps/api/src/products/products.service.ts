@@ -39,7 +39,7 @@ export class ProductsService {
   }
 
   async lookupBarcode(scope: HouseholdScope, barcodeRaw: string, refresh = false) {
-    const barcode = normalizeBarcode(barcodeRaw);
+    const barcode = normalizeBarcode(barcodeRaw ?? '');
     if (!barcode) return { barcode: null, product: null, catalog: null };
 
     const product = await this.c().products.findOne({

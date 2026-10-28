@@ -49,7 +49,9 @@ export const MARKET_PRESETS = [
 
 export const CATALOG_SOURCES = [
   'openfoodfacts',
-  'openbeautyfacts',
   'openproductsfacts',
+  'openbeautyfacts',
+  'openpetfoodfacts',
+  'upcitemdb',
   'manual_global',
 ] as const;

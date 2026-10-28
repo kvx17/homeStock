@@ -1,52 +1,67 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { BrowserMultiFormatReader } from '@zxing/browser';
 import { api } from '../api';
+import { useBarcodeScanner } from '../composables/useBarcodeScanner';
 
 const { t } = useI18n();
 const router = useRouter();
-const video = ref<HTMLVideoElement | null>(null);
+const manualInput = ref<HTMLInputElement | null>(null);
 const status = ref('');
 const sheet = ref<any>(null);
 const qty = ref(1);
 const newName = ref('');
 const expiresOn = ref('');
-const lastCode = ref('');
-const lastAt = ref(0);
-const scanning = ref(true);
-let stream: MediaStream | null = null;
-let stopZxing: (() => void) | null = null;
-let raf = 0;
-let detector: any = null;
+const lookingUp = ref(false);
+const manualBarcode = ref('');
+
+let stopCameraFn = () => {};
 
 async function onCode(raw: string) {
-  const now = Date.now();
-  if (raw === lastCode.value && now - lastAt.value < 800) return;
-  lastCode.value = raw;
-  lastAt.value = now;
-  if (navigator.vibrate) navigator.vibrate(30);
+  const code = raw.trim();
+  if (!code) return;
 
   // QR public links
-  const match = raw.match(/\/s\/([A-Z0-9]+)/i);
+  const match = code.match(/\/s\/([A-Z0-9]+)/i);
   if (match) {
-    scanning.value = false;
-    stop();
+    stopCameraFn();
     await router.replace(`/s/${match[1]}`);
     return;
   }
 
-  status.value = raw;
-  const lookup = await api<any>(`/products/lookup?barcode=${encodeURIComponent(raw)}`);
-  sheet.value = {
-    barcode: lookup.barcode || raw,
-    product: lookup.product,
-    catalog: lookup.catalog,
-  };
-  newName.value = lookup.product?.name || lookup.catalog?.name || '';
-  qty.value = 1;
+  status.value = code;
+  lookingUp.value = true;
+  try {
+    const lookup = await api<any>(`/products/lookup?barcode=${encodeURIComponent(code)}`);
+    sheet.value = {
+      barcode: lookup.barcode || code,
+      product: lookup.product,
+      catalog: lookup.catalog,
+    };
+    newName.value = lookup.product?.name || lookup.catalog?.name || '';
+    qty.value = 1;
+  } catch (e) {
+    status.value = String(e);
+    sheet.value = { barcode: code, product: null, catalog: null };
+    newName.value = '';
+    qty.value = 1;
+  } finally {
+    lookingUp.value = false;
+  }
 }
+
+const {
+  video,
+  cameraOn,
+  hasNfc,
+  startCamera,
+  stopCamera,
+  toggleTorch,
+  nfcScan,
+  armWedge,
+} = useBarcodeScanner(onCode);
+stopCameraFn = stopCamera;
 
 async function addStock() {
   if (!sheet.value) return;
@@ -60,82 +75,39 @@ async function addStock() {
   await api('/stock/add', { method: 'POST', json: body });
   sheet.value = null;
   status.value = t('app.addStock') + ' ✓';
+  await focusManual();
 }
 
-async function start() {
+function submitManual() {
+  const v = manualBarcode.value.trim();
+  if (!v) return;
+  manualBarcode.value = '';
+  void onCode(v);
+}
+
+async function beginCamera() {
+  const result = await startCamera();
+  if (!result.ok) {
+    if (result.reason === 'https') status.value = t('app.scanNeedsHttps');
+    else if (result.reason === 'denied')
+      status.value = t('app.cameraDenied') + (result.error ? ' — ' + result.error : '');
+    else status.value = result.error || t('app.cameraDenied');
+    return;
+  }
   status.value = t('app.scanHint');
-  stream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: 'environment' } },
-    audio: false,
-  });
-  if (video.value) {
-    video.value.srcObject = stream;
-    await video.value.play();
-  }
-
-  if ('BarcodeDetector' in window) {
-    // @ts-expect-error native
-    detector = new BarcodeDetector({
-      formats: ['ean_13', 'ean_8', 'upc_a', 'qr_code', 'code_128'],
-    });
-    const loop = async () => {
-      if (!scanning.value || !video.value || !detector) return;
-      try {
-        const codes = await detector.detect(video.value);
-        if (codes[0]?.rawValue) await onCode(codes[0].rawValue);
-      } catch {
-        /* ignore */
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-  } else if (video.value) {
-    const reader = new BrowserMultiFormatReader();
-    const controls = await reader.decodeFromVideoDevice(undefined, video.value, (result) => {
-      if (result && scanning.value) onCode(result.getText());
-    });
-    stopZxing = () => controls.stop();
-  }
 }
 
-function stop() {
-  scanning.value = false;
-  cancelAnimationFrame(raf);
-  stopZxing?.();
-  stopZxing = null;
-  stream?.getTracks().forEach((tr) => tr.stop());
-  stream = null;
-}
-
-async function toggleTorch() {
-  const track = stream?.getVideoTracks()[0];
-  const caps = track?.getCapabilities?.() as any;
-  if (!track || !caps?.torch) return;
-  const settings = track.getSettings() as any;
-  await track.applyConstraints({ advanced: [{ torch: !settings.torch }] } as any);
-}
-
-async function nfcScan() {
-  if (!('NDEFReader' in window)) return alert(t('app.noNfc'));
-  // @ts-expect-error Web NFC
-  const ndef = new NDEFReader();
-  await ndef.scan();
-  ndef.onreading = (event: any) => {
-    for (const record of event.message.records) {
-      if (record.recordType === 'url' || record.recordType === 'text') {
-        const text = new TextDecoder().decode(record.data);
-        onCode(text);
-      }
-    }
-  };
+async function focusManual() {
+  await nextTick();
+  manualInput.value?.focus();
 }
 
 onMounted(() => {
-  start().catch((e) => {
-    status.value = String(e);
+  armWedge(true);
+  beginCamera().finally(() => {
+    focusManual();
   });
 });
-onBeforeUnmount(stop);
 </script>
 
 <template>
@@ -143,11 +115,38 @@ onBeforeUnmount(stop);
     <div class="row">
       <button @click="router.back()">{{ t('app.back') }}</button>
       <h2 style="flex:1;margin:0">{{ t('app.scan') }}</h2>
-      <button @click="toggleTorch">{{ t('app.torch') }}</button>
-      <button v-if="'NDEFReader' in window" @click="nfcScan">{{ t('app.nfcScan') }}</button>
+      <button v-if="cameraOn" @click="toggleTorch">{{ t('app.torch') }}</button>
+      <button v-if="hasNfc" @click="nfcScan">{{ t('app.nfcScan') }}</button>
     </div>
-    <video ref="video" class="scan-video" playsinline muted />
+
+    <video v-show="cameraOn" ref="video" class="scan-video" playsinline muted autoplay />
+
     <p class="muted">{{ status }}</p>
+    <p v-if="lookingUp" class="muted">{{ t('app.loading') }}</p>
+
+    <label class="stack" style="gap:0.35rem">
+      {{ t('app.barcode') }}
+      <div class="row">
+        <input
+          ref="manualInput"
+          v-model="manualBarcode"
+          inputmode="numeric"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          :placeholder="t('app.scanWedgeHint')"
+          @keydown.enter.prevent="submitManual"
+        />
+        <button class="primary" type="button" @click="submitManual">{{ t('app.add') }}</button>
+      </div>
+    </label>
+
+    <div class="row">
+      <button v-if="!cameraOn" type="button" class="primary" @click="beginCamera">
+        {{ t('app.startCamera') }}
+      </button>
+      <button v-else type="button" @click="stopCamera">{{ t('app.stopCamera') }}</button>
+    </div>
 
     <div v-if="sheet" class="sheet">
       <div class="panel stack">
