@@ -13,12 +13,36 @@ const hideChrome = computed(() =>
   ['login', 'invite', 'scan'].includes(String(route.name)),
 );
 
+const sectionTitle = computed(() => {
+  const name = String(route.name);
+  if (name === 'home') return t('app.home');
+  if (name === 'food' || name === 'product') return t('app.food');
+  if (name === 'shopping') return t('app.shopping');
+  if (name === 'house' || name === 'room' || name === 'container' || name === 'item') {
+    return t('app.house');
+  }
+  if (name === 'map') return t('app.map');
+  if (name === 'search') return t('app.search');
+  if (name === 'settings') return t('app.settings');
+  if (name === 'admin') return t('app.admin');
+  if (name === 'labels') return t('app.printLabels');
+  return t('app.appName');
+});
+
+function syncThemeColor() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const dark = document.documentElement.classList.contains('dark');
+  meta.setAttribute('content', dark ? '#000000' : '#e5e5e5');
+}
+
 onMounted(() => {
   // Dark mode is default; only force light when user explicitly chose it.
   if (localStorage.getItem('hs_dark') !== '0') {
     document.documentElement.classList.add('dark');
     if (localStorage.getItem('hs_dark') == null) localStorage.setItem('hs_dark', '1');
   }
+  syncThemeColor();
 });
 
 watch(locale, (l) => localStorage.setItem('hs_locale', String(l)));
@@ -33,28 +57,100 @@ async function onHouseholdChange(e: Event) {
 <template>
   <div class="app-shell">
     <aside v-if="auth.user && !hideChrome" class="sidebar">
-      <strong>{{ t('app.name') }}</strong>
-      <RouterLink to="/">{{ t('app.home') }}</RouterLink>
-      <RouterLink to="/food">{{ t('app.food') }}</RouterLink>
-      <RouterLink to="/shopping">{{ t('app.shopping') }}</RouterLink>
-      <RouterLink to="/house">{{ t('app.house') }}</RouterLink>
-      <RouterLink to="/map">{{ t('app.map') }}</RouterLink>
-      <RouterLink to="/search">{{ t('app.search') }}</RouterLink>
-      <RouterLink to="/scan">{{ t('app.scan') }}</RouterLink>
-      <RouterLink to="/settings">{{ t('app.settings') }}</RouterLink>
-      <RouterLink v-if="auth.user.isSuperAdmin" to="/admin">{{ t('app.admin') }}</RouterLink>
+      <strong>{{ t('app.appName') }}</strong>
+      <RouterLink
+        to="/"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'home' }"
+      >
+        {{ t('app.home') }}
+      </RouterLink>
+      <RouterLink
+        to="/food"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'food' || route.name === 'product' }"
+      >
+        {{ t('app.food') }}
+      </RouterLink>
+      <RouterLink
+        to="/shopping"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'shopping' }"
+      >
+        {{ t('app.shopping') }}
+      </RouterLink>
+      <RouterLink
+        to="/house"
+        active-class=""
+        exact-active-class=""
+        :class="{
+          'router-link-active':
+            route.name === 'house' ||
+            route.name === 'room' ||
+            route.name === 'container' ||
+            route.name === 'item',
+        }"
+      >
+        {{ t('app.house') }}
+      </RouterLink>
+      <RouterLink
+        to="/map"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'map' }"
+      >
+        {{ t('app.map') }}
+      </RouterLink>
+      <RouterLink
+        to="/search"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'search' }"
+      >
+        {{ t('app.search') }}
+      </RouterLink>
+      <RouterLink
+        to="/scan"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'scan' }"
+      >
+        {{ t('app.scan') }}
+      </RouterLink>
+      <RouterLink
+        to="/settings"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'settings' }"
+      >
+        {{ t('app.settings') }}
+      </RouterLink>
+      <RouterLink
+        v-if="auth.user.isSuperAdmin"
+        to="/admin"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'admin' }"
+      >
+        {{ t('app.admin') }}
+      </RouterLink>
     </aside>
 
     <header v-if="auth.user && !hideChrome" class="topbar">
-      <h1>{{ t('app.name') }}</h1>
+      <h1 class="brand-title">{{ t('app.appName') }}</h1>
+      <h1 class="section-title">{{ sectionTitle }}</h1>
       <select
         v-if="auth.households.length"
         :value="auth.activeHouseholdId ?? ''"
+        :aria-label="t('app.household')"
         @change="onHouseholdChange"
       >
         <option v-for="h in auth.households" :key="h.id" :value="h.id">{{ h.name }}</option>
       </select>
-      <RouterLink class="search-btn" to="/search">🔍</RouterLink>
+      <RouterLink class="settings-link" to="/settings">{{ t('app.settings') }}</RouterLink>
     </header>
 
     <main class="main">
@@ -62,11 +158,53 @@ async function onHouseholdChange(e: Event) {
     </main>
 
     <nav v-if="auth.user && !hideChrome" class="bottom-nav">
-      <RouterLink to="/">{{ t('app.home') }}</RouterLink>
-      <RouterLink to="/food">{{ t('app.food') }}</RouterLink>
-      <RouterLink class="scan-fab" to="/scan">{{ t('app.scan') }}</RouterLink>
-      <RouterLink to="/house">{{ t('app.house') }}</RouterLink>
-      <RouterLink to="/search">{{ t('app.search') }}</RouterLink>
+      <RouterLink
+        to="/"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'home' }"
+      >
+        {{ t('app.home') }}
+      </RouterLink>
+      <RouterLink
+        to="/food"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'food' || route.name === 'product' }"
+      >
+        {{ t('app.food') }}
+      </RouterLink>
+      <RouterLink
+        class="scan-fab"
+        to="/scan"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'scan' }"
+      >
+        {{ t('app.scan') }}
+      </RouterLink>
+      <RouterLink
+        to="/house"
+        active-class=""
+        exact-active-class=""
+        :class="{
+          'router-link-active':
+            route.name === 'house' ||
+            route.name === 'room' ||
+            route.name === 'container' ||
+            route.name === 'item',
+        }"
+      >
+        {{ t('app.house') }}
+      </RouterLink>
+      <RouterLink
+        to="/search"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'search' }"
+      >
+        {{ t('app.search') }}
+      </RouterLink>
     </nav>
   </div>
 </template>

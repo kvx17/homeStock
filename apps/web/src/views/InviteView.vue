@@ -30,7 +30,7 @@ async function submit() {
 </script>
 
 <template>
-  <div class="stack" style="max-width: 420px; margin: 10vh auto">
+  <div class="stack auth-wrap">
     <h1>{{ t('app.invite') }}</h1>
     <form class="card stack" @submit.prevent="submit">
       <label>
@@ -41,7 +41,7 @@ async function submit() {
         {{ t('app.password') }}
         <input v-model="password" type="password" required minlength="12" />
       </label>
-      <p v-if="error" style="color: var(--danger)">{{ error }}</p>
+      <p v-if="error" class="error-text">{{ error }}</p>
       <button class="primary" type="submit">{{ t('app.save') }}</button>
     </form>
   </div>

@@ -18,7 +18,7 @@ async function addShortages() {
 
 <template>
   <div class="stack">
-    <h2>{{ t('app.alerts') }}</h2>
+    <h2 class="page-title">{{ t('app.alerts') }}</h2>
     <div v-if="!inbox" class="muted">{{ t('app.loading') }}</div>
     <template v-else>
       <section class="card stack">
@@ -35,10 +35,12 @@ async function addShortages() {
       </section>
       <section class="card stack">
         <div class="row">
-          <strong>{{ t('app.lowStock') }}</strong>
+          <strong class="flex-1">{{ t('app.lowStock') }}</strong>
           <span class="badge">{{ inbox.lowStock.length }}</span>
-          <button @click="addShortages">{{ t('app.addShortages') }}</button>
         </div>
+        <button class="primary" type="button" @click="addShortages">
+          {{ t('app.addShortages') }}
+        </button>
         <div v-if="!inbox.lowStock.length" class="muted">{{ t('app.empty') }}</div>
         <RouterLink
           v-for="p in inbox.lowStock"
@@ -49,7 +51,7 @@ async function addShortages() {
           {{ p.name }}
         </RouterLink>
       </section>
-      <div class="row">
+      <div class="shortcut-grid">
         <RouterLink class="card" to="/scan">{{ t('app.scan') }}</RouterLink>
         <RouterLink class="card" to="/shopping">{{ t('app.shopping') }}</RouterLink>
         <RouterLink class="card" to="/map">{{ t('app.map') }}</RouterLink>

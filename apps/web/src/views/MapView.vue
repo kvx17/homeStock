@@ -3,17 +3,21 @@ import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import cytoscape from 'cytoscape';
-// @ts-expect-error no types
 import coseBilkent from 'cytoscape-cose-bilkent';
 import { api } from '../api';
 
-cytoscape.use(coseBilkent);
+cytoscape.use(coseBilkent as any);
 
 const { t } = useI18n();
 const router = useRouter();
 const el = ref<HTMLElement | null>(null);
 const filter = ref<'all' | 'food' | 'expiring'>('all');
 let cy: cytoscape.Core | null = null;
+
+function token(name: string, fallback: string) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
 
 async function render() {
   const data = await api<any>('/graph');
@@ -66,6 +70,14 @@ async function render() {
     });
   }
 
+  const black = token('--black', '#000000');
+  const prussian = token('--prussian', '#14213d');
+  const orange = token('--orange', '#fca311');
+  const alabaster = token('--alabaster', '#e5e5e5');
+  const white = token('--white', '#ffffff');
+  const text = token('--text', white);
+  const elev = token('--bg-elev', prussian);
+
   if (cy) cy.destroy();
   cy = cytoscape({
     container: el.value!,
@@ -75,42 +87,70 @@ async function render() {
         selector: 'node',
         style: {
           label: 'data(label)',
-          'font-size': 10,
+          'font-size': '11px',
           'text-wrap': 'wrap',
-          'text-max-width': 80,
-          'background-color': '#0d9488',
-          color: '#0f172a',
+          'text-max-width': '90px',
+          'background-color': orange,
+          color: text,
           'text-valign': 'center',
+          'text-outline-width': 2,
+          'text-outline-color': elev,
         },
       },
       {
         selector: 'node[type="room"]',
-        style: { 'background-color': '#334155', color: '#fff', shape: 'round-rectangle' },
+        style: {
+          'background-color': prussian,
+          color: white,
+          shape: 'round-rectangle',
+          width: '48px',
+          height: '36px',
+        },
       },
       {
         selector: 'node[type="container"]',
-        style: { 'background-color': '#0ea5e9' },
+        style: {
+          'background-color': orange,
+          'background-opacity': 0.85,
+          color: black,
+          shape: 'round-rectangle',
+        },
       },
       {
         selector: 'node[type="item"]',
-        style: { 'background-color': '#a78bfa', width: 18, height: 18 },
+        style: {
+          'background-color': alabaster,
+          width: '18px',
+          height: '18px',
+          shape: 'ellipse',
+        },
       },
       {
         selector: 'node[type="food"]',
-        style: { 'background-color': '#f59e0b', width: 18, height: 18 },
+        style: {
+          'background-color': orange,
+          width: '18px',
+          height: '18px',
+          shape: 'ellipse',
+        },
       },
       {
         selector: ':parent',
         style: {
-          'background-opacity': 0.12,
+          'background-opacity': 0.14,
+          'background-color': prussian,
           'border-width': 1,
-          'border-color': '#94a3b8',
+          'border-color': alabaster,
           label: 'data(label)',
           'text-valign': 'top',
+          color: text,
         },
       },
     ],
-    layout: { name: 'cose-bilkent', animate: false, idealEdgeLength: 60 },
+    layout: { name: 'cose-bilkent', idealEdgeLength: 60 } as any,
+    userZoomingEnabled: true,
+    userPanningEnabled: true,
+    boxSelectionEnabled: false,
   });
   cy.on('tap', 'node', (evt) => {
     const href = evt.target.data('href');
@@ -125,12 +165,21 @@ onBeforeUnmount(() => cy?.destroy());
 <template>
   <div class="stack">
     <div class="row">
-      <h2 style="flex:1;margin:0">{{ t('app.map') }}</h2>
-      <select v-model="filter" @change="render">
-        <option value="all">all</option>
-        <option value="food">food</option>
-        <option value="expiring">expiring</option>
-      </select>
+      <h2 class="page-title">{{ t('app.map') }}</h2>
+      <label>
+        {{ t('app.mapFilter') }}
+        <select v-model="filter" @change="render">
+          <option value="all">{{ t('app.mapFilterAll') }}</option>
+          <option value="food">{{ t('app.food') }}</option>
+          <option value="expiring">{{ t('app.expiring') }}</option>
+        </select>
+      </label>
+    </div>
+    <div class="legend">
+      <span class="legend-item"><span class="legend-swatch room" />{{ t('app.rooms') }}</span>
+      <span class="legend-item"><span class="legend-swatch container" />{{ t('app.containers') }}</span>
+      <span class="legend-item"><span class="legend-swatch item" />{{ t('app.items') }}</span>
+      <span class="legend-item"><span class="legend-swatch food" />{{ t('app.food') }}</span>
     </div>
     <div id="cy" ref="el" />
   </div>

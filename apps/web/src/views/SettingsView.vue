@@ -117,10 +117,10 @@ async function loadAudit() {
 
 function toggleDark() {
   document.documentElement.classList.toggle('dark');
-  localStorage.setItem(
-    'hs_dark',
-    document.documentElement.classList.contains('dark') ? '1' : '0',
-  );
+  const dark = document.documentElement.classList.contains('dark');
+  localStorage.setItem('hs_dark', dark ? '1' : '0');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#000000' : '#e5e5e5');
 }
 
 async function logout() {
@@ -156,7 +156,7 @@ async function logout() {
     <section class="card stack">
       <strong>{{ t('app.fields') }}</strong>
       <div class="row">
-        <input v-model="fieldLabel" :placeholder="t('app.name')" style="flex:1" />
+        <input v-model="fieldLabel" class="flex-1" :placeholder="t('app.name')" />
         <select v-model="fieldType" style="max-width:140px">
           <option>text</option>
           <option>number</option>
@@ -164,11 +164,11 @@ async function logout() {
           <option>date</option>
           <option>select</option>
         </select>
-        <button @click="addField">{{ t('app.add') }}</button>
+        <button type="button" @click="addField">{{ t('app.add') }}</button>
       </div>
       <div v-for="f in fields" :key="f.id" class="row">
-        <span style="flex:1">{{ f.label }} <span class="muted">({{ f.key }} · {{ f.type }})</span></span>
-        <button class="danger" @click="removeField(f.id)">{{ t('app.delete') }}</button>
+        <span class="flex-1">{{ f.label }} <span class="muted">({{ f.key }} · {{ f.type }})</span></span>
+        <button class="danger" type="button" @click="removeField(f.id)">{{ t('app.delete') }}</button>
       </div>
     </section>
 
@@ -213,8 +213,8 @@ async function logout() {
       <div class="row">
         <input
           v-model="inviteLogin"
+          class="flex-1"
           type="text"
-          style="flex:1"
           autocomplete="off"
           autocapitalize="none"
           spellcheck="false"
@@ -225,7 +225,7 @@ async function logout() {
 
       <strong>{{ t('app.members') }}</strong>
       <div v-for="m in members" :key="m.userId" class="row">
-        <span style="flex:1">{{ m.displayName }} ({{ m.email || m.username }})</span>
+        <span class="flex-1">{{ m.displayName }} ({{ m.email || m.username }})</span>
         <span class="muted">{{ m.role }}</span>
       </div>
       <button type="button" @click="exportHousehold">{{ t('app.export') }}</button>
@@ -236,6 +236,6 @@ async function logout() {
     </section>
 
     <p class="muted">{{ t('app.attribution') }}</p>
-    <button class="danger" @click="logout">{{ t('app.logout') }}</button>
+    <button class="danger" type="button" @click="logout">{{ t('app.logout') }}</button>
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
@@ -18,6 +18,7 @@ async function load() {
   media.value = await api(`/media?ownerType=item&ownerId=${route.params.id}`);
 }
 onMounted(load);
+watch(() => route.params.id, load);
 
 async function save() {
   await api(`/items/${route.params.id}`, {
@@ -59,8 +60,10 @@ async function writeNfc() {
 
 <template>
   <div v-if="item" class="stack">
-    <RouterLink :to="`/house/containers/${item.containerId}`">← {{ t('app.back') }}</RouterLink>
-    <h2>{{ item.name }}</h2>
+    <RouterLink class="handheld-only" :to="`/house/containers/${item.containerId}`">
+      ← {{ t('app.back') }}
+    </RouterLink>
+    <h2 class="page-title">{{ item.name }}</h2>
     <p class="muted">{{ item.publicCode }}</p>
     <form class="card stack" @submit.prevent="save">
       <label>{{ t('app.name') }}<input v-model="item.name" /></label>

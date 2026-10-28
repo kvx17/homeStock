@@ -50,28 +50,49 @@ async function resetPassword() {
 
 <template>
   <div class="stack">
-    <h2>{{ t('app.admin') }}</h2>
+    <h2 class="page-title">{{ t('app.admin') }}</h2>
     <section class="card stack">
       <strong>{{ t('app.createHousehold') }}</strong>
-      <input v-model="name" :placeholder="t('app.name')" />
-      <input
-        v-model="adminLogin"
-        :placeholder="t('app.emailOrUsername')"
-        autocapitalize="none"
-        spellcheck="false"
-      />
-      <input v-model="adminPassword" type="password" :placeholder="t('app.password')" />
-      <button class="primary" @click="createHousehold">{{ t('app.add') }}</button>
+      <label>
+        {{ t('app.name') }}
+        <input v-model="name" :placeholder="t('app.name')" />
+      </label>
+      <label>
+        {{ t('app.emailOrUsername') }}
+        <input
+          v-model="adminLogin"
+          :placeholder="t('app.emailOrUsername')"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+      </label>
+      <label>
+        {{ t('app.password') }}
+        <input v-model="adminPassword" type="password" :placeholder="t('app.password')" />
+      </label>
+      <button class="primary" type="button" @click="createHousehold">{{ t('app.add') }}</button>
       <div v-for="h in households" :key="h.id">{{ h.name }}</div>
+      <div v-if="!households.length" class="muted">{{ t('app.empty') }}</div>
     </section>
     <section class="card stack">
       <strong>{{ t('app.resetPassword') }}</strong>
-      <select v-model="resetUserId">
-        <option value="">{{ t('app.users') }}</option>
-        <option v-for="u in users" :key="u.id" :value="u.id">{{ u.email || u.username }}</option>
-      </select>
-      <input v-model="tempPassword" type="password" :placeholder="t('app.temporaryPassword')" minlength="12" />
-      <button @click="resetPassword">{{ t('app.resetPassword') }}</button>
+      <label>
+        {{ t('app.users') }}
+        <select v-model="resetUserId">
+          <option value="">{{ t('app.users') }}</option>
+          <option v-for="u in users" :key="u.id" :value="u.id">{{ u.email || u.username }}</option>
+        </select>
+      </label>
+      <label>
+        {{ t('app.temporaryPassword') }}
+        <input
+          v-model="tempPassword"
+          type="password"
+          :placeholder="t('app.temporaryPassword')"
+          minlength="12"
+        />
+      </label>
+      <button class="primary" type="button" @click="resetPassword">{{ t('app.resetPassword') }}</button>
     </section>
   </div>
 </template>

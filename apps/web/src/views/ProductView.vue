@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { onMounted, ref, watch } from 'vue';
+import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
 
@@ -15,6 +15,7 @@ async function load() {
   prices.value = await api(`/products/${route.params.id}/prices`);
 }
 onMounted(load);
+watch(() => route.params.id, load);
 
 async function addStock() {
   await api('/stock/add', {
@@ -54,39 +55,49 @@ async function refreshCatalog() {
 
 <template>
   <div v-if="data" class="stack">
+    <RouterLink class="handheld-only" to="/food">← {{ t('app.back') }}</RouterLink>
     <div class="row">
       <img
         v-if="data.product.coverMediaId"
         class="thumb"
-        style="width:72px;height:72px"
         :src="mediaUrl(data.product.coverMediaId, 'card')"
         alt=""
+        width="72"
+        height="72"
+        style="width:72px;height:72px"
       />
-      <div style="flex:1">
-        <h2 style="margin:0">{{ data.product.name }}</h2>
+      <div class="flex-1">
+        <h2 class="page-title">{{ data.product.name }}</h2>
         <div class="muted">{{ data.product.brand }} · {{ data.product.barcode }}</div>
       </div>
     </div>
     <p v-if="data.catalog" class="muted">{{ data.catalog.attribution || t('app.attribution') }}</p>
     <div class="row">
-      <input v-model.number="qty" type="number" min="0.01" step="any" style="max-width:100px" />
-      <button class="primary" @click="addStock">{{ t('app.addStock') }}</button>
-      <button v-if="data.product.barcode" @click="refreshCatalog">{{ t('app.refreshCatalog') }}</button>
-      <label class="row" style="margin:0">
+      <label class="flex-1" style="max-width:120px">
+        {{ t('app.quantity') }}
+        <input v-model.number="qty" type="number" min="0.01" step="any" />
+      </label>
+      <button class="primary" type="button" @click="addStock">{{ t('app.addStock') }}</button>
+      <button v-if="data.product.barcode" type="button" @click="refreshCatalog">
+        {{ t('app.refreshCatalog') }}
+      </button>
+      <label>
         {{ t('app.photos') }}
         <input type="file" accept="image/*" @change="onPhoto" />
       </label>
     </div>
 
     <section class="card stack">
-      <strong>Lots</strong>
+      <strong>{{ t('app.quantity') }}</strong>
       <div v-for="lot in data.lots" :key="lot.id" class="row">
         <span>× {{ lot.quantity }} {{ lot.unit }}</span>
         <span v-if="lot.expiresOn" class="badge">{{ lot.expiresOn }}</span>
-        <span v-if="lot.openedOn" class="muted">opened {{ lot.openedOn }}</span>
-        <button @click="consume(lot.id, 'consume')">{{ t('app.consume') }}</button>
-        <button @click="openLot(lot.id)">{{ t('app.open') }}</button>
-        <button class="danger" @click="consume(lot.id, 'waste')">{{ t('app.waste') }}</button>
+        <span v-if="lot.openedOn" class="muted">{{ lot.openedOn }}</span>
+        <button type="button" @click="consume(lot.id, 'consume')">{{ t('app.consume') }}</button>
+        <button type="button" @click="openLot(lot.id)">{{ t('app.open') }}</button>
+        <button class="danger" type="button" @click="consume(lot.id, 'waste')">
+          {{ t('app.waste') }}
+        </button>
       </div>
       <div v-if="!data.lots?.length" class="muted">{{ t('app.empty') }}</div>
     </section>
@@ -100,4 +111,5 @@ async function refreshCatalog() {
       <div v-if="!prices.length" class="muted">{{ t('app.empty') }}</div>
     </section>
   </div>
+  <div v-else class="muted">{{ t('app.loading') }}</div>
 </template>

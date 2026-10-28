@@ -30,8 +30,8 @@ async function submit() {
 </script>
 
 <template>
-  <div class="stack" style="max-width: 420px; margin: 10vh auto">
-    <h1>{{ t('app.name') }}</h1>
+  <div class="stack auth-wrap">
+    <h1>{{ t('app.appName') }}</h1>
     <p class="muted">{{ t('app.login') }}</p>
     <form class="card stack" @submit.prevent="submit">
       <label>
@@ -51,7 +51,7 @@ async function submit() {
         {{ t('app.password') }}
         <input v-model="password" type="password" autocomplete="current-password" required />
       </label>
-      <p v-if="error" style="color: var(--danger)">{{ error }}</p>
+      <p v-if="error" class="error-text">{{ error }}</p>
       <button class="primary" type="submit" :disabled="loading">{{ t('app.login') }}</button>
     </form>
   </div>

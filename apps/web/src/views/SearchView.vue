@@ -84,13 +84,14 @@ async function addFromCatalog(hit: {
 
 <template>
   <div class="stack">
-    <h2>{{ t('app.search') }}</h2>
-    <div class="row" style="align-items:stretch">
+    <h2 class="page-title">{{ t('app.search') }}</h2>
+    <div class="row">
       <input
         v-model="q"
+        class="flex-1"
         autofocus
-        style="flex:1"
         :placeholder="t('app.searchFoodHint')"
+        :aria-label="t('app.search')"
       />
       <button
         v-if="!cameraOn"
@@ -108,68 +109,74 @@ async function addFromCatalog(hit: {
     <video v-show="cameraOn" ref="video" class="scan-video" playsinline muted autoplay />
     <p v-if="cameraStatus" class="muted">{{ cameraStatus }}</p>
 
-    <p v-if="error" class="muted">{{ error }}</p>
-    <template v-if="result">
-      <section v-if="result.food?.length" class="card stack">
-        <strong>{{ t('app.food') }}</strong>
-        <RouterLink v-for="p in result.food" :key="p.id" :to="`/food/products/${p.id}`">
-          {{ p.name }}
-          <span v-if="p.brand" class="muted"> · {{ p.brand }}</span>
-        </RouterLink>
-      </section>
-      <section v-if="result.catalog?.length" class="card stack">
-        <strong>{{ t('app.openFoodFacts') }}</strong>
-        <div v-for="c in result.catalog" :key="c.barcode" class="row" style="align-items:center;gap:8px">
-          <div style="flex:1;min-width:0">
-            <div>{{ c.name }}</div>
-            <p class="muted" style="margin:0">
-              <span v-if="c.brand">{{ c.brand }} · </span>{{ c.barcode }}
-              <span v-if="c.quantityLabel"> · {{ c.quantityLabel }}</span>
-            </p>
-          </div>
-          <button
-            class="primary"
-            :disabled="adding === c.barcode"
-            @click="addFromCatalog(c)"
-          >
-            {{ t('app.add') }}
-          </button>
-        </div>
-        <p class="muted" style="margin:0;font-size:0.85em">{{ t('app.attribution') }}</p>
-      </section>
-      <section v-if="result.items?.length" class="card stack">
-        <strong>{{ t('app.items') }}</strong>
-        <RouterLink v-for="i in result.items" :key="i.id" :to="`/house/items/${i.id}`">
-          {{ i.name }}
-        </RouterLink>
-      </section>
-      <section v-if="result.places?.length" class="card stack">
-        <strong>{{ t('app.house') }}</strong>
-        <div v-for="p in result.places" :key="p.id + p.type">
-          <RouterLink
-            v-if="p.type === 'container'"
-            :to="`/house/containers/${p.id}`"
-          >
-            {{ p.breadcrumb || p.name }}
+    <p v-if="error" class="error-text">{{ error }}</p>
+    <div v-if="result" class="search-results">
+      <div class="stack">
+        <section v-if="result.food?.length" class="card stack">
+          <strong>{{ t('app.food') }}</strong>
+          <RouterLink v-for="p in result.food" :key="p.id" :to="`/food/products/${p.id}`">
+            {{ p.name }}
+            <span v-if="p.brand" class="muted"> · {{ p.brand }}</span>
           </RouterLink>
-          <span v-else>{{ p.breadcrumb || p.name }}</span>
-        </div>
-      </section>
-      <section v-if="result.shopping?.length" class="card stack">
-        <strong>{{ t('app.shopping') }}</strong>
-        <div v-for="s in result.shopping" :key="s.id">{{ s.label || s.productId }}</div>
-      </section>
+        </section>
+        <section v-if="result.catalog?.length" class="card stack">
+          <strong>{{ t('app.openFoodFacts') }}</strong>
+          <div v-for="c in result.catalog" :key="c.barcode" class="row">
+            <div class="flex-1">
+              <div>{{ c.name }}</div>
+              <p class="muted" style="margin:0">
+                <span v-if="c.brand">{{ c.brand }} · </span>{{ c.barcode }}
+                <span v-if="c.quantityLabel"> · {{ c.quantityLabel }}</span>
+              </p>
+            </div>
+            <button
+              class="primary"
+              type="button"
+              :disabled="adding === c.barcode"
+              @click="addFromCatalog(c)"
+            >
+              {{ t('app.add') }}
+            </button>
+          </div>
+          <p class="muted" style="margin:0;font-size:0.85em">{{ t('app.attribution') }}</p>
+        </section>
+      </div>
+      <div class="stack">
+        <section v-if="result.items?.length" class="card stack">
+          <strong>{{ t('app.items') }}</strong>
+          <RouterLink v-for="i in result.items" :key="i.id" :to="`/house/items/${i.id}`">
+            {{ i.name }}
+          </RouterLink>
+        </section>
+        <section v-if="result.places?.length" class="card stack">
+          <strong>{{ t('app.house') }}</strong>
+          <div v-for="p in result.places" :key="p.id + p.type">
+            <RouterLink
+              v-if="p.type === 'container'"
+              :to="`/house/containers/${p.id}`"
+            >
+              {{ p.breadcrumb || p.name }}
+            </RouterLink>
+            <span v-else>{{ p.breadcrumb || p.name }}</span>
+          </div>
+        </section>
+        <section v-if="result.shopping?.length" class="card stack">
+          <strong>{{ t('app.shopping') }}</strong>
+          <div v-for="s in result.shopping" :key="s.id">{{ s.label || s.productId }}</div>
+        </section>
+      </div>
       <div
         v-if="
           !result.food?.length &&
           !result.catalog?.length &&
           !result.items?.length &&
-          !result.places?.length
+          !result.places?.length &&
+          !result.shopping?.length
         "
         class="muted"
       >
         {{ t('app.empty') }}
       </div>
-    </template>
+    </div>
   </div>
 </template>

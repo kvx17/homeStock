@@ -57,27 +57,45 @@ async function remove(item: any) {
 
 <template>
   <div class="stack">
-    <h2>{{ t('app.shopping') }}</h2>
-    <form class="card row" @submit.prevent="add">
-      <input v-model="label" :placeholder="t('app.name')" required style="flex:1" />
-      <select v-model="marketId" style="max-width:160px">
-        <option value="">{{ t('app.market') }}</option>
-        <option v-for="m in markets" :key="m.id" :value="m.id">{{ m.name }}</option>
-      </select>
-      <button class="primary" type="submit">{{ t('app.add') }}</button>
-    </form>
+    <h2 class="page-title">{{ t('app.shopping') }}</h2>
+    <div class="shopping-layout">
+      <form class="card stack" @submit.prevent="add">
+        <label>
+          {{ t('app.name') }}
+          <input v-model="label" :placeholder="t('app.name')" required />
+        </label>
+        <label>
+          {{ t('app.market') }}
+          <select v-model="marketId">
+            <option value="">{{ t('app.market') }}</option>
+            <option v-for="m in markets" :key="m.id" :value="m.id">{{ m.name }}</option>
+          </select>
+        </label>
+        <button class="primary" type="submit">{{ t('app.add') }}</button>
+      </form>
 
-    <section v-for="[mid, list] in grouped" :key="mid" class="card stack">
-      <strong>{{ t('app.byMarket') }}: {{ marketName(mid) }}</strong>
-      <div v-for="item in list" :key="item.id" class="row">
-        <input type="checkbox" :checked="!!item.checkedAt" @change="toggle(item)" />
-        <span :style="{ textDecoration: item.checkedAt ? 'line-through' : 'none', flex: 1 }">
-          {{ item.label || item.productId }} × {{ item.quantity }}
-        </span>
-        <button @click="bought(item)">{{ t('app.bought') }}</button>
-        <button class="danger" @click="remove(item)">{{ t('app.delete') }}</button>
+      <div class="stack">
+        <section v-for="[mid, list] in grouped" :key="mid" class="card stack">
+          <strong>{{ t('app.byMarket') }}: {{ marketName(mid) }}</strong>
+          <div v-for="item in list" :key="item.id" class="row">
+            <input
+              type="checkbox"
+              :checked="!!item.checkedAt"
+              :aria-label="t('app.checked')"
+              @change="toggle(item)"
+            />
+            <span
+              class="flex-1"
+              :style="{ textDecoration: item.checkedAt ? 'line-through' : 'none' }"
+            >
+              {{ item.label || item.productId }} × {{ item.quantity }}
+            </span>
+            <button type="button" @click="bought(item)">{{ t('app.bought') }}</button>
+            <button class="danger" type="button" @click="remove(item)">{{ t('app.delete') }}</button>
+          </div>
+        </section>
+        <div v-if="!items.length" class="muted">{{ t('app.empty') }}</div>
       </div>
-    </section>
-    <div v-if="!items.length" class="muted">{{ t('app.empty') }}</div>
+    </div>
   </div>
 </template>

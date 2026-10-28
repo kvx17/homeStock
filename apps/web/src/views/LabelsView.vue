@@ -8,7 +8,6 @@ const { t } = useI18n();
 const codes = computed(() => {
   const single = typeof route.query.code === 'string' ? route.query.code : '';
   if (single) return [single];
-  // generate a printable sheet of blank-ish codes from query count
   const n = Number(route.query.n || 12);
   return Array.from({ length: n }, (_, i) => `LABEL-${i + 1}`);
 });
@@ -26,17 +25,26 @@ function printPage() {
 <template>
   <div class="stack">
     <div class="row no-print">
-      <h2 style="flex:1;margin:0">{{ t('app.printLabels') }}</h2>
-      <button class="primary" @click="printPage">Print</button>
+      <h2 class="page-title">{{ t('app.printLabels') }}</h2>
+      <button class="primary" type="button" @click="printPage">{{ t('app.print') }}</button>
     </div>
-    <p class="muted no-print">
-      Prefer generating labels from a container/item publicCode. QR points to /s/CODE.
-    </p>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem">
-      <div v-for="c in codes" :key="c" class="card" style="text-align:center">
+    <p class="muted no-print">{{ t('app.printLabelsHint') }}</p>
+    <div class="label-grid">
+      <div v-for="c in codes" :key="c" class="card label-card">
         <img :src="qrUrl(c)" :alt="c" width="160" height="160" />
         <div><strong>{{ c }}</strong></div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.label-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 1rem;
+}
+.label-card {
+  text-align: center;
+}
+</style>

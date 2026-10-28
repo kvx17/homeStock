@@ -1,6 +1,7 @@
 {
   "app": {
-    "name": "HomeStock",
+    "appName": "HomeStock",
+    "name": "Name",
     "home": "Home",
     "food": "Food",
     "house": "House",
@@ -26,7 +27,6 @@
     "email": "Email",
     "emailOrUsername": "Email or username",
     "password": "Password",
-    "name": "Name",
     "quantity": "Quantity",
     "expiry": "Expiry",
     "market": "Market",
@@ -101,7 +101,11 @@
     "startCamera": "Start camera",
     "stopCamera": "Stop camera",
     "addStock": "Add to stock",
-    "torch": "Torch"
+    "torch": "Torch",
+    "mapFilter": "Filter",
+    "mapFilterAll": "All",
+    "print": "Print",
+    "printLabelsHint": "Generate labels from a container or item public code. QR codes open /s/CODE."
   }
 }
 

@@ -127,15 +127,20 @@ async function moveHere() {
       / {{ container.name }}
     </div>
     <div class="row">
-      <h2 style="flex:1;margin:0">{{ container.name }}</h2>
+      <h2 class="page-title">{{ container.name }}</h2>
       <span class="muted">{{ container.kind }} · {{ container.publicCode }}</span>
     </div>
 
     <section class="card stack">
       <strong>{{ t('app.containers') }}</strong>
-      <form class="row" @submit.prevent="addChild">
-        <input v-model="childName" required style="flex:1" :placeholder="t('app.createContainer')" />
-        <button class="primary" type="submit">{{ t('app.add') }}</button>
+      <form class="stack" @submit.prevent="addChild">
+        <label>
+          {{ t('app.createContainer') }}
+          <div class="row">
+            <input v-model="childName" class="flex-1" required :placeholder="t('app.name')" />
+            <button class="primary" type="submit">{{ t('app.add') }}</button>
+          </div>
+        </label>
       </form>
       <RouterLink v-for="c in children" :key="c.id" class="row" :to="`/house/containers/${c.id}`">
         {{ c.name }} <span class="muted">{{ c.kind }}</span>
@@ -144,12 +149,17 @@ async function moveHere() {
 
     <section class="card stack">
       <div class="row">
-        <strong style="flex:1">{{ t('app.items') }}</strong>
+        <strong class="flex-1">{{ t('app.items') }}</strong>
         <input v-model="globalFilter" :placeholder="t('app.search')" style="max-width:200px" />
       </div>
-      <form class="row" @submit.prevent="addItem">
-        <input v-model="itemName" required style="flex:1" :placeholder="t('app.createItem')" />
-        <button class="primary" type="submit">{{ t('app.add') }}</button>
+      <form class="stack" @submit.prevent="addItem">
+        <label>
+          {{ t('app.createItem') }}
+          <div class="row">
+            <input v-model="itemName" class="flex-1" required :placeholder="t('app.name')" />
+            <button class="primary" type="submit">{{ t('app.add') }}</button>
+          </div>
+        </label>
       </form>
       <div class="table-wrap">
         <table class="data">
@@ -177,7 +187,11 @@ async function moveHere() {
               style="cursor:pointer"
               @click="router.push(`/house/items/${row.original.id}`)"
             >
-              <td v-for="cell in row.getVisibleCells()" :key="cell.id">
+              <td
+                v-for="cell in row.getVisibleCells()"
+                :key="cell.id"
+                :data-label="String(cell.column.columnDef.header ?? '')"
+              >
                 <img
                   v-if="cell.column.id === 'name' && row.original.coverMediaId"
                   class="thumb"
@@ -191,14 +205,17 @@ async function moveHere() {
           </tbody>
         </table>
       </div>
+      <div v-if="!items.length" class="muted">{{ t('app.empty') }}</div>
     </section>
 
     <section class="card stack">
       <strong>{{ t('app.move') }}</strong>
       <div class="row">
-        <select v-model="moveTarget" style="flex:1">
+        <select v-model="moveTarget" class="flex-1">
           <option value="">—</option>
-          <option v-for="r in rooms" :key="r.id" :value="`room:${r.id}`">Room: {{ r.name }}</option>
+          <option v-for="r in rooms" :key="r.id" :value="`room:${r.id}`">
+            {{ t('app.rooms') }}: {{ r.name }}
+          </option>
           <option
             v-for="c in allContainers.filter((x) => x.id !== container.id)"
             :key="c.id"
@@ -207,7 +224,7 @@ async function moveHere() {
             {{ c.name }}
           </option>
         </select>
-        <button @click="moveHere">{{ t('app.move') }}</button>
+        <button type="button" @click="moveHere">{{ t('app.move') }}</button>
       </div>
     </section>
   </div>

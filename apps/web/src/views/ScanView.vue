@@ -111,12 +111,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack scan-page">
     <div class="row">
-      <button @click="router.back()">{{ t('app.back') }}</button>
-      <h2 style="flex:1;margin:0">{{ t('app.scan') }}</h2>
-      <button v-if="cameraOn" @click="toggleTorch">{{ t('app.torch') }}</button>
-      <button v-if="hasNfc" @click="nfcScan">{{ t('app.nfcScan') }}</button>
+      <button type="button" @click="router.back()">{{ t('app.back') }}</button>
+      <h2 class="page-title">{{ t('app.scan') }}</h2>
+      <button v-if="cameraOn" type="button" @click="toggleTorch">{{ t('app.torch') }}</button>
+      <button v-if="hasNfc" type="button" @click="nfcScan">{{ t('app.nfcScan') }}</button>
     </div>
 
     <video v-show="cameraOn" ref="video" class="scan-video" playsinline muted autoplay />
@@ -124,11 +124,12 @@ onMounted(() => {
     <p class="muted">{{ status }}</p>
     <p v-if="lookingUp" class="muted">{{ t('app.loading') }}</p>
 
-    <label class="stack" style="gap:0.35rem">
+    <label>
       {{ t('app.barcode') }}
       <div class="row">
         <input
           ref="manualInput"
+          class="flex-1"
           v-model="manualBarcode"
           inputmode="numeric"
           autocomplete="off"
@@ -148,7 +149,7 @@ onMounted(() => {
       <button v-else type="button" @click="stopCamera">{{ t('app.stopCamera') }}</button>
     </div>
 
-    <div v-if="sheet" class="sheet">
+    <div v-if="sheet" class="sheet" @click.self="sheet = null">
       <div class="panel stack">
         <h3>{{ sheet.product?.name || sheet.catalog?.name || t('app.unknownProduct') }}</h3>
         <p class="muted">{{ sheet.barcode }}</p>
@@ -164,15 +165,16 @@ onMounted(() => {
           {{ t('app.expiry') }}
           <input v-model="expiresOn" type="date" />
         </label>
-        <div class="row">
-          <button class="primary" @click="addStock">{{ t('app.add') }}</button>
+        <div class="sheet-actions">
+          <button class="primary" type="button" @click="addStock">{{ t('app.add') }}</button>
           <button
             v-if="sheet.product"
+            type="button"
             @click="router.push(`/food/products/${sheet.product.id}`)"
           >
             {{ t('app.details') }}
           </button>
-          <button @click="sheet = null">{{ t('app.cancel') }}</button>
+          <button type="button" @click="sheet = null">{{ t('app.cancel') }}</button>
         </div>
       </div>
     </div>

@@ -3,13 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f172a" />
+    <meta name="theme-color" content="#000000" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>HomeStock</title>
     <script>
       // Dark is default; only light when hs_dark === '0'
-      if (localStorage.getItem('hs_dark') === '0') document.documentElement.classList.remove('dark');
-      else localStorage.setItem('hs_dark', '1');
+      (function () {
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (localStorage.getItem('hs_dark') === '0') {
+          document.documentElement.classList.remove('dark');
+          if (meta) meta.setAttribute('content', '#e5e5e5');
+        } else {
+          localStorage.setItem('hs_dark', '1');
+          if (meta) meta.setAttribute('content', '#000000');
+        }
+      })();
     </script>
   </head>
   <body>
@@ -17,4 +25,3 @@
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
-

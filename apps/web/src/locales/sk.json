@@ -1,6 +1,7 @@
 {
   "app": {
-    "name": "HomeStock",
+    "appName": "HomeStock",
+    "name": "Názov",
     "home": "Domov",
     "food": "Potraviny",
     "house": "Domácnosť",
@@ -26,7 +27,6 @@
     "email": "E-mail",
     "emailOrUsername": "E-mail alebo používateľské meno",
     "password": "Heslo",
-    "name": "Názov",
     "quantity": "Množstvo",
     "expiry": "Expirácia",
     "market": "Obchod",
@@ -101,7 +101,11 @@
     "startCamera": "Spustiť kameru",
     "stopCamera": "Zastaviť kameru",
     "addStock": "Pridať na sklad",
-    "torch": "Svetlo"
+    "torch": "Svetlo",
+    "mapFilter": "Filter",
+    "mapFilterAll": "Všetko",
+    "print": "Tlačiť",
+    "printLabelsHint": "Štítky vytvoríte z verejného kódu kontajnera alebo veci. QR kódy otvárajú /s/CODE."
   }
 }
 

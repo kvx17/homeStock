@@ -7,13 +7,41 @@ export const router = createRouter({
     { path: '/login', name: 'login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
     { path: '/invite/:token', name: 'invite', component: () => import('./views/InviteView.vue'), meta: { public: true } },
     { path: '/', name: 'home', component: () => import('./views/HomeView.vue') },
-    { path: '/food', name: 'food', component: () => import('./views/FoodView.vue') },
-    { path: '/food/products/:id', name: 'product', component: () => import('./views/ProductView.vue') },
+    {
+      path: '/food',
+      component: () => import('./views/FoodView.vue'),
+      children: [
+        { path: '', name: 'food', component: () => import('./views/EmptyPane.vue') },
+        {
+          path: 'products/:id',
+          name: 'product',
+          component: () => import('./views/ProductView.vue'),
+        },
+      ],
+    },
     { path: '/shopping', name: 'shopping', component: () => import('./views/ShoppingView.vue') },
-    { path: '/house', name: 'house', component: () => import('./views/HouseView.vue') },
-    { path: '/house/rooms/:roomId', name: 'room', component: () => import('./views/RoomView.vue') },
-    { path: '/house/containers/:id', name: 'container', component: () => import('./views/ContainerView.vue') },
-    { path: '/house/items/:id', name: 'item', component: () => import('./views/ItemView.vue') },
+    {
+      path: '/house',
+      component: () => import('./views/HouseView.vue'),
+      children: [
+        { path: '', name: 'house', component: () => import('./views/EmptyPane.vue') },
+        {
+          path: 'rooms/:roomId',
+          name: 'room',
+          component: () => import('./views/RoomView.vue'),
+        },
+        {
+          path: 'containers/:id',
+          name: 'container',
+          component: () => import('./views/ContainerView.vue'),
+        },
+        {
+          path: 'items/:id',
+          name: 'item',
+          component: () => import('./views/ItemView.vue'),
+        },
+      ],
+    },
     { path: '/map', name: 'map', component: () => import('./views/MapView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
     { path: '/scan', name: 'scan', component: () => import('./views/ScanView.vue') },
