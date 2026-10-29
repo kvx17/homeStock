@@ -20,7 +20,109 @@ export class ShoppingService {
       .shoppingItems.find({ householdId: scope.householdId })
       .sort({ checkedAt: 1, sortOrder: 1 })
       .toArray();
-    return items;
+    const productIds = [
+      ...new Set(
+        items
+          .map((i) => i.productId)
+          .filter((id): id is ObjectId => Boolean(id))
+          .map((id) => id.toHexString()),
+      ),
+    ].map((hex) => new ObjectId(hex));
+    const products = productIds.length
+      ? await this.c()
+          .products.find({ householdId: scope.householdId, _id: { $in: productIds } })
+          .project({ name: 1, unit: 1 })
+          .toArray()
+      : [];
+    const productById = new Map(products.map((p) => [p._id.toHexString(), p]));
+
+    const lots = productIds.length
+      ? await this.c()
+          .stockLots.find({
+            householdId: scope.householdId,
+            productId: { $in: productIds },
+            quantity: { $gt: 0 },
+          })
+          .project({ productId: 1, containerId: 1 })
+          .toArray()
+      : [];
+    const containerIds = [
+      ...new Set(
+        lots
+          .map((l) => l.containerId)
+          .filter((c): c is ObjectId => Boolean(c))
+          .map((c) => c.toHexString()),
+      ),
+    ].map((hex) => new ObjectId(hex));
+    const containers = containerIds.length
+      ? await this.c()
+          .containers.find({ householdId: scope.householdId, _id: { $in: containerIds } })
+          .project({ roomId: 1, ancestorIds: 1 })
+          .toArray()
+      : [];
+    const containerById = new Map(containers.map((c) => [c._id.toHexString(), c]));
+    const ancestorIds = containers.flatMap((c) => c.ancestorIds ?? []);
+    if (ancestorIds.length) {
+      const ancestors = await this.c()
+        .containers.find({ householdId: scope.householdId, _id: { $in: ancestorIds } })
+        .project({ roomId: 1, ancestorIds: 1 })
+        .toArray();
+      for (const a of ancestors) containerById.set(a._id.toHexString(), a);
+    }
+    const roomIds = [
+      ...new Set(
+        [...containerById.values()]
+          .map((c) => c.roomId)
+          .filter((r): r is ObjectId => Boolean(r))
+          .map((r) => r.toHexString()),
+      ),
+    ].map((hex) => new ObjectId(hex));
+    const rooms = roomIds.length
+      ? await this.c()
+          .rooms.find({ householdId: scope.householdId, _id: { $in: roomIds } })
+          .project({ name: 1 })
+          .toArray()
+      : [];
+    const roomName = new Map(rooms.map((r) => [r._id.toHexString(), r.name]));
+
+    const roomForContainer = (containerId: ObjectId | null | undefined) => {
+      if (!containerId) return null;
+      const cur = containerById.get(containerId.toHexString());
+      if (!cur) return null;
+      if (cur.roomId) return roomName.get(cur.roomId.toHexString()) ?? null;
+      for (const aid of cur.ancestorIds ?? []) {
+        const a = containerById.get(aid.toHexString());
+        if (a?.roomId) return roomName.get(a.roomId.toHexString()) ?? null;
+      }
+      return null;
+    };
+
+    const roomsByProduct = new Map<string, Set<string>>();
+    for (const lot of lots) {
+      const key = lot.productId.toHexString();
+      const room = roomForContainer(lot.containerId);
+      if (!room) continue;
+      let set = roomsByProduct.get(key);
+      if (!set) {
+        set = new Set();
+        roomsByProduct.set(key, set);
+      }
+      set.add(room);
+    }
+
+    return items.map((item) => {
+      const product = item.productId
+        ? productById.get(item.productId.toHexString())
+        : undefined;
+      const roomsList = item.productId
+        ? [...(roomsByProduct.get(item.productId.toHexString()) ?? [])]
+        : [];
+      return {
+        ...item,
+        productName: product?.name ?? null,
+        rooms: roomsList,
+      };
+    });
   }
 
   async create(

@@ -98,11 +98,19 @@ async function writeNfc() {
 
     <section class="card stack">
       <strong>{{ t('app.photos') }}</strong>
-      <input type="file" accept="image/*" @change="onPhoto" />
+      <label>
+        {{ t('app.takePhoto') }}
+        <input type="file" accept="image/*" capture="environment" @change="onPhoto" />
+      </label>
       <div class="row">
-        <div v-for="m in media" :key="m.id" class="stack" style="width:90px">
-          <img class="thumb" style="width:90px;height:90px" :src="mediaUrl(m.id, 'card')" alt="" />
-          <button @click="setCover(m.id)">{{ t('app.cover') }}</button>
+        <div v-for="m in media" :key="m.id" class="stack" style="width: 90px">
+          <img
+            class="thumb"
+            style="width: 90px; height: 90px"
+            :src="mediaUrl(m.id, 'card')"
+            alt=""
+          />
+          <button type="button" @click="setCover(m.id)">{{ t('app.cover') }}</button>
         </div>
       </div>
     </section>

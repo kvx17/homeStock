@@ -142,6 +142,14 @@ async function onHouseholdChange(e: Event) {
     <header v-if="auth.user && !hideChrome" class="topbar">
       <h1 class="brand-title">{{ t('app.appName') }}</h1>
       <h1 class="section-title">{{ sectionTitle }}</h1>
+      <RouterLink
+        class="icon-link"
+        to="/search"
+        :aria-label="t('app.search')"
+        :class="{ 'router-link-active': route.name === 'search' }"
+      >
+        <span aria-hidden="true">⌕</span>
+      </RouterLink>
       <select
         v-if="auth.households.length"
         :value="auth.activeHouseholdId ?? ''"
@@ -150,21 +158,29 @@ async function onHouseholdChange(e: Event) {
       >
         <option v-for="h in auth.households" :key="h.id" :value="h.id">{{ h.name }}</option>
       </select>
-      <RouterLink class="settings-link" to="/settings">{{ t('app.settings') }}</RouterLink>
+      <RouterLink
+        class="icon-link settings-link"
+        to="/settings"
+        :aria-label="t('app.settings')"
+        :class="{ 'router-link-active': route.name === 'settings' }"
+      >
+        <span aria-hidden="true">⚙</span>
+      </RouterLink>
     </header>
 
     <main class="main">
       <RouterView />
     </main>
 
-    <nav v-if="auth.user && !hideChrome" class="bottom-nav">
+    <nav v-if="auth.user && !hideChrome" class="bottom-nav" :aria-label="t('app.appName')">
       <RouterLink
         to="/"
         active-class=""
         exact-active-class=""
         :class="{ 'router-link-active': route.name === 'home' }"
       >
-        {{ t('app.home') }}
+        <span class="nav-icon" aria-hidden="true">⌂</span>
+        <span class="nav-label">{{ t('app.home') }}</span>
       </RouterLink>
       <RouterLink
         to="/food"
@@ -172,16 +188,28 @@ async function onHouseholdChange(e: Event) {
         exact-active-class=""
         :class="{ 'router-link-active': route.name === 'food' || route.name === 'product' }"
       >
-        {{ t('app.food') }}
+        <span class="nav-icon" aria-hidden="true">▤</span>
+        <span class="nav-label">{{ t('app.food') }}</span>
       </RouterLink>
       <RouterLink
         class="scan-fab"
         to="/scan"
         active-class=""
         exact-active-class=""
+        :aria-label="t('app.scan')"
         :class="{ 'router-link-active': route.name === 'scan' }"
       >
-        {{ t('app.scan') }}
+        <span class="nav-icon" aria-hidden="true">◎</span>
+        <span class="nav-label">{{ t('app.scan') }}</span>
+      </RouterLink>
+      <RouterLink
+        to="/shopping"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'shopping' }"
+      >
+        <span class="nav-icon" aria-hidden="true">☰</span>
+        <span class="nav-label">{{ t('app.shopping') }}</span>
       </RouterLink>
       <RouterLink
         to="/house"
@@ -195,15 +223,8 @@ async function onHouseholdChange(e: Event) {
             route.name === 'item',
         }"
       >
-        {{ t('app.house') }}
-      </RouterLink>
-      <RouterLink
-        to="/search"
-        active-class=""
-        exact-active-class=""
-        :class="{ 'router-link-active': route.name === 'search' }"
-      >
-        {{ t('app.search') }}
+        <span class="nav-icon" aria-hidden="true">▦</span>
+        <span class="nav-label">{{ t('app.house') }}</span>
       </RouterLink>
     </nav>
   </div>

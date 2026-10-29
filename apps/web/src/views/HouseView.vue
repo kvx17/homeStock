@@ -8,6 +8,7 @@ const { t } = useI18n();
 const route = useRoute();
 const rooms = ref<any[]>([]);
 const name = ref('');
+const showCreate = ref(false);
 
 const hasChild = computed(() =>
   ['room', 'container', 'item'].includes(String(route.name)),
@@ -21,6 +22,7 @@ onMounted(load);
 async function createRoom() {
   await api('/rooms', { method: 'POST', json: { name: name.value } });
   name.value = '';
+  showCreate.value = false;
   await load();
 }
 </script>
@@ -29,19 +31,13 @@ async function createRoom() {
   <div class="split-pane" :class="{ 'has-child': hasChild }">
     <div class="pane-list stack">
       <div class="row">
-        <h2 class="page-title">{{ t('app.house') }}</h2>
+        <h2 class="page-title page-heading-hidden">{{ t('app.house') }}</h2>
+        <button class="primary" type="button" @click="showCreate = true">
+          {{ t('app.createRoom') }}
+        </button>
         <RouterLink to="/map">{{ t('app.map') }}</RouterLink>
         <RouterLink to="/labels">{{ t('app.printLabels') }}</RouterLink>
       </div>
-      <form class="card stack" @submit.prevent="createRoom">
-        <label>
-          {{ t('app.createRoom') }}
-          <div class="row">
-            <input v-model="name" class="flex-1" :placeholder="t('app.name')" required />
-            <button class="primary" type="submit">{{ t('app.add') }}</button>
-          </div>
-        </label>
-      </form>
       <RouterLink
         v-for="r in rooms"
         :key="r.id"
@@ -55,6 +51,20 @@ async function createRoom() {
 
     <div class="pane-detail">
       <RouterView />
+    </div>
+
+    <div v-if="showCreate" class="sheet" @click.self="showCreate = false">
+      <form class="panel stack" @submit.prevent="createRoom">
+        <h3>{{ t('app.createRoom') }}</h3>
+        <label>
+          {{ t('app.name') }}
+          <input v-model="name" :placeholder="t('app.name')" required />
+        </label>
+        <div class="sheet-actions">
+          <button class="primary" type="submit">{{ t('app.add') }}</button>
+          <button type="button" @click="showCreate = false">{{ t('app.cancel') }}</button>
+        </div>
+      </form>
     </div>
   </div>
 </template>

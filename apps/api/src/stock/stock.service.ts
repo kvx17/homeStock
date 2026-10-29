@@ -317,7 +317,13 @@ export class StockService {
       return total < p.minQuantity;
     });
 
-    return { expiring, lowStock, today };
+    const nameById = new Map(products.map((p) => [p._id.toHexString(), p.name]));
+    const expiringNamed = expiring.map((lot) => ({
+      ...lot,
+      productName: nameById.get(lot.productId.toHexString()) ?? null,
+    }));
+
+    return { expiring: expiringNamed, lowStock, today };
   }
 
   async listLots(scope: HouseholdScope, productId?: ObjectId) {

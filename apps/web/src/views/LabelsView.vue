@@ -8,8 +8,7 @@ const { t } = useI18n();
 const codes = computed(() => {
   const single = typeof route.query.code === 'string' ? route.query.code : '';
   if (single) return [single];
-  const n = Number(route.query.n || 12);
-  return Array.from({ length: n }, (_, i) => `LABEL-${i + 1}`);
+  return [] as string[];
 });
 
 function qrUrl(code: string) {
@@ -20,6 +19,15 @@ function qrUrl(code: string) {
 function printPage() {
   window.print();
 }
+
+async function shareCode(code: string) {
+  const url = `${location.origin}/s/${code}`;
+  if (navigator.share) {
+    await navigator.share({ url, title: code });
+  } else {
+    await navigator.clipboard.writeText(url);
+  }
+}
 </script>
 
 <template>
@@ -29,10 +37,14 @@ function printPage() {
       <button class="primary" type="button" @click="printPage">{{ t('app.print') }}</button>
     </div>
     <p class="muted no-print">{{ t('app.printLabelsHint') }}</p>
+    <div v-if="!codes.length" class="muted">{{ t('app.empty') }}</div>
     <div class="label-grid">
       <div v-for="c in codes" :key="c" class="card label-card">
         <img :src="qrUrl(c)" :alt="c" width="160" height="160" />
         <div><strong>{{ c }}</strong></div>
+        <div class="row no-print" style="justify-content: center">
+          <button type="button" @click="shareCode(c)">{{ t('app.share') }}</button>
+        </div>
       </div>
     </div>
   </div>

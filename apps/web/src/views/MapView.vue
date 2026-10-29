@@ -24,7 +24,12 @@ async function render() {
   const elements: cytoscape.ElementDefinition[] = [];
   for (const room of data.rooms) {
     elements.push({
-      data: { id: `room:${room.id}`, label: room.name, type: 'room' },
+      data: {
+        id: `room:${room.id}`,
+        label: room.name,
+        type: 'room',
+        href: `/house/rooms/${room.id}`,
+      },
     });
   }
   for (const c of data.containers) {
@@ -120,8 +125,8 @@ async function render() {
         selector: 'node[type="item"]',
         style: {
           'background-color': alabaster,
-          width: '18px',
-          height: '18px',
+          width: '28px',
+          height: '28px',
           shape: 'ellipse',
         },
       },
@@ -129,8 +134,8 @@ async function render() {
         selector: 'node[type="food"]',
         style: {
           'background-color': orange,
-          width: '18px',
-          height: '18px',
+          width: '28px',
+          height: '28px',
           shape: 'ellipse',
         },
       },

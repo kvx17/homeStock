@@ -21,10 +21,81 @@ export class ProductsService {
   }
 
   async list(scope: HouseholdScope) {
-    return this.c()
-      .products.find({ householdId: scope.householdId })
-      .sort({ name: 1 })
-      .toArray();
+    const [products, lots, shopping, containers, rooms] = await Promise.all([
+      this.c().products.find({ householdId: scope.householdId }).sort({ name: 1 }).toArray(),
+      this.c()
+        .stockLots.find({ householdId: scope.householdId, quantity: { $gt: 0 } })
+        .project({ productId: 1, containerId: 1, quantity: 1, unit: 1, expiresOn: 1 })
+        .toArray(),
+      this.c()
+        .shoppingItems.find({
+          householdId: scope.householdId,
+          productId: { $ne: null },
+          checkedAt: null,
+        })
+        .project({ productId: 1 })
+        .toArray(),
+      this.c()
+        .containers.find({ householdId: scope.householdId })
+        .project({ roomId: 1, ancestorIds: 1 })
+        .toArray(),
+      this.c().rooms.find({ householdId: scope.householdId }).project({ name: 1 }).toArray(),
+    ]);
+
+    const roomName = new Map(rooms.map((r) => [r._id.toHexString(), r.name]));
+    const containerById = new Map(containers.map((c) => [c._id.toHexString(), c]));
+
+    const roomForContainer = (containerId: ObjectId | null | undefined) => {
+      if (!containerId) return null;
+      const cur = containerById.get(containerId.toHexString());
+      if (!cur) return null;
+      if (cur.roomId) return roomName.get(cur.roomId.toHexString()) ?? null;
+      // ancestorIds are root → parent; root usually holds roomId
+      for (const aid of cur.ancestorIds ?? []) {
+        const a = containerById.get(aid.toHexString());
+        if (a?.roomId) return roomName.get(a.roomId.toHexString()) ?? null;
+      }
+      return null;
+    };
+
+    type StockAgg = {
+      onHand: number;
+      nextExpiresOn: string | null;
+      rooms: Set<string>;
+    };
+    const byProduct = new Map<string, StockAgg>();
+    for (const lot of lots) {
+      const key = lot.productId.toHexString();
+      let agg = byProduct.get(key);
+      if (!agg) {
+        agg = { onHand: 0, nextExpiresOn: null, rooms: new Set() };
+        byProduct.set(key, agg);
+      }
+      agg.onHand += lot.quantity;
+      if (lot.expiresOn && (!agg.nextExpiresOn || lot.expiresOn < agg.nextExpiresOn)) {
+        agg.nextExpiresOn = lot.expiresOn;
+      }
+      const room = roomForContainer(lot.containerId);
+      if (room) agg.rooms.add(room);
+    }
+
+    const shoppingByProduct = new Map<string, ObjectId>();
+    for (const item of shopping) {
+      if (!item.productId) continue;
+      shoppingByProduct.set(item.productId.toHexString(), item._id);
+    }
+
+    return products.map((p) => {
+      const key = p._id.toHexString();
+      const agg = byProduct.get(key);
+      return {
+        ...p,
+        onHand: agg?.onHand ?? 0,
+        nextExpiresOn: agg?.nextExpiresOn ?? null,
+        rooms: agg ? [...agg.rooms] : [],
+        shoppingItemId: shoppingByProduct.get(key)?.toHexString() ?? null,
+      };
+    });
   }
 
   async get(scope: HouseholdScope, id: ObjectId) {
@@ -42,7 +113,86 @@ export class ProductsService {
     const lots = await this.c()
       .stockLots.find({ householdId: scope.householdId, productId: id, quantity: { $gt: 0 } })
       .toArray();
-    return { product: doc, catalog, offers, lots };
+
+    const lotContainerIds = [
+      ...new Set(
+        lots
+          .map((l) => l.containerId)
+          .filter((c): c is ObjectId => Boolean(c))
+          .map((c) => c.toHexString()),
+      ),
+    ].map((hex) => new ObjectId(hex));
+    const containers = lotContainerIds.length
+      ? await this.c()
+          .containers.find({ householdId: scope.householdId, _id: { $in: lotContainerIds } })
+          .toArray()
+      : [];
+    const containerById = new Map(containers.map((c) => [c._id.toHexString(), c]));
+    const ancestorIds = containers.flatMap((c) => c.ancestorIds ?? []);
+    if (ancestorIds.length) {
+      const ancestors = await this.c()
+        .containers.find({ householdId: scope.householdId, _id: { $in: ancestorIds } })
+        .toArray();
+      for (const a of ancestors) containerById.set(a._id.toHexString(), a);
+    }
+    const allRoomIds = [
+      ...new Set(
+        [...containerById.values()]
+          .map((c) => c.roomId)
+          .filter((r): r is ObjectId => Boolean(r))
+          .map((r) => r.toHexString()),
+      ),
+    ].map((hex) => new ObjectId(hex));
+    const rooms = allRoomIds.length
+      ? await this.c()
+          .rooms.find({ householdId: scope.householdId, _id: { $in: allRoomIds } })
+          .toArray()
+      : [];
+    const roomNameById = new Map(rooms.map((r) => [r._id.toHexString(), r.name]));
+
+    const placeFor = (containerId?: ObjectId | null) => {
+      if (!containerId) {
+        return { containerName: null as string | null, roomName: null as string | null };
+      }
+      const c = containerById.get(containerId.toHexString());
+      if (!c) return { containerName: null, roomName: null };
+      let room: string | null = c.roomId
+        ? roomNameById.get(c.roomId.toHexString()) ?? null
+        : null;
+      if (!room) {
+        for (const aid of c.ancestorIds ?? []) {
+          const a = containerById.get(aid.toHexString());
+          if (a?.roomId) {
+            room = roomNameById.get(a.roomId.toHexString()) ?? null;
+            if (room) break;
+          }
+        }
+      }
+      return { containerName: c.name, roomName: room };
+    };
+
+    const shopping = await this.c().shoppingItems.findOne({
+      householdId: scope.householdId,
+      productId: id,
+      checkedAt: null,
+    });
+
+    const lotsWithPlace = lots.map((lot) => {
+      const place = placeFor(lot.containerId);
+      return {
+        ...lot,
+        containerName: place.containerName,
+        roomName: place.roomName,
+      };
+    });
+
+    return {
+      product: doc,
+      catalog,
+      offers,
+      lots: lotsWithPlace,
+      shoppingItemId: shopping?._id.toHexString() ?? null,
+    };
   }
 
   async lookupBarcode(

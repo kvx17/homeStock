@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../stores/auth';
 import { api } from '../api';
@@ -11,6 +11,8 @@ const route = useRoute();
 const router = useRouter();
 const currentPassword = ref('');
 const newPassword = ref('');
+const showCurrent = ref(false);
+const showNew = ref(false);
 const inviteLogin = ref('');
 const newUserLogin = ref('');
 const newUserName = ref('');
@@ -24,9 +26,14 @@ const fieldLabel = ref('');
 const fieldKey = ref('');
 const fieldType = ref('text');
 const msg = ref('');
+const inviteUrl = ref('');
+const darkOn = ref(
+  typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
+);
 const force = route.query.forcePassword === '1';
 
 onMounted(async () => {
+  darkOn.value = document.documentElement.classList.contains('dark');
   try {
     members.value = await api('/household/members');
   } catch {
@@ -56,6 +63,7 @@ async function addField() {
 }
 
 async function removeField(id: string) {
+  if (!window.confirm(t('app.confirmDelete'))) return;
   await api(`/fields/${id}`, { method: 'DELETE' });
   fields.value = await api('/fields');
 }
@@ -75,8 +83,24 @@ async function invite() {
     method: 'POST',
     json: { login: inviteLogin.value, role: 'member' },
   });
-  msg.value = `${location.origin}/invite/${res.token}`;
+  inviteUrl.value = `${location.origin}/invite/${res.token}`;
+  msg.value = '';
   inviteLogin.value = '';
+}
+
+async function copyInvite() {
+  if (!inviteUrl.value) return;
+  await navigator.clipboard.writeText(inviteUrl.value);
+  msg.value = t('app.copied');
+}
+
+async function shareInvite() {
+  if (!inviteUrl.value) return;
+  if (navigator.share) {
+    await navigator.share({ url: inviteUrl.value, title: t('app.invite') });
+  } else {
+    await copyInvite();
+  }
 }
 
 async function createUser() {
@@ -118,6 +142,7 @@ async function loadAudit() {
 function toggleDark() {
   document.documentElement.classList.toggle('dark');
   const dark = document.documentElement.classList.contains('dark');
+  darkOn.value = dark;
   localStorage.setItem('hs_dark', dark ? '1' : '0');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', dark ? '#000000' : '#e5e5e5');
@@ -127,22 +152,18 @@ async function logout() {
   await auth.logout();
   router.replace('/login');
 }
+
+const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOff')));
 </script>
 
 <template>
   <div class="stack">
-    <h2>{{ t('app.settings') }}</h2>
+    <h2 class="page-heading-hidden">{{ t('app.settings') }}</h2>
     <p v-if="force" class="badge">{{ t('app.mustChangePassword') }}</p>
     <p v-if="msg" class="card">{{ msg }}</p>
 
-    <form class="card stack" @submit.prevent="changePassword">
-      <strong>{{ t('app.changePassword') }}</strong>
-      <label>{{ t('app.currentPassword') }}<input v-model="currentPassword" type="password" required /></label>
-      <label>{{ t('app.newPassword') }}<input v-model="newPassword" type="password" required minlength="12" /></label>
-      <button class="primary" type="submit">{{ t('app.save') }}</button>
-    </form>
-
     <section class="card stack">
+      <strong>{{ t('app.about') }}</strong>
       <label>
         {{ t('app.language') }}
         <select v-model="locale">
@@ -150,14 +171,52 @@ async function logout() {
           <option value="sk">Slovenčina</option>
         </select>
       </label>
-      <button @click="toggleDark">{{ t('app.dark') }}</button>
+      <button type="button" @click="toggleDark">{{ darkLabel }}</button>
+      <RouterLink v-if="auth.user?.isSuperAdmin" class="card" to="/admin">
+        {{ t('app.admin') }}
+      </RouterLink>
+      <button class="danger" type="button" @click="logout">{{ t('app.logout') }}</button>
     </section>
+
+    <form class="card stack" @submit.prevent="changePassword">
+      <strong>{{ t('app.changePassword') }}</strong>
+      <label>
+        {{ t('app.currentPassword') }}
+        <div class="row">
+          <input
+            v-model="currentPassword"
+            class="flex-1"
+            :type="showCurrent ? 'text' : 'password'"
+            required
+          />
+          <button type="button" @click="showCurrent = !showCurrent">
+            {{ showCurrent ? t('app.hidePassword') : t('app.showPassword') }}
+          </button>
+        </div>
+      </label>
+      <label>
+        {{ t('app.newPassword') }}
+        <div class="row">
+          <input
+            v-model="newPassword"
+            class="flex-1"
+            :type="showNew ? 'text' : 'password'"
+            required
+            minlength="12"
+          />
+          <button type="button" @click="showNew = !showNew">
+            {{ showNew ? t('app.hidePassword') : t('app.showPassword') }}
+          </button>
+        </div>
+      </label>
+      <button class="primary" type="submit">{{ t('app.save') }}</button>
+    </form>
 
     <section class="card stack">
       <strong>{{ t('app.fields') }}</strong>
       <div class="row">
         <input v-model="fieldLabel" class="flex-1" :placeholder="t('app.name')" />
-        <select v-model="fieldType" style="max-width:140px">
+        <select v-model="fieldType" style="max-width: 140px">
           <option>text</option>
           <option>number</option>
           <option>boolean</option>
@@ -167,8 +226,12 @@ async function logout() {
         <button type="button" @click="addField">{{ t('app.add') }}</button>
       </div>
       <div v-for="f in fields" :key="f.id" class="row">
-        <span class="flex-1">{{ f.label }} <span class="muted">({{ f.key }} · {{ f.type }})</span></span>
-        <button class="danger" type="button" @click="removeField(f.id)">{{ t('app.delete') }}</button>
+        <span class="flex-1"
+          >{{ f.label }} <span class="muted">({{ f.key }} · {{ f.type }})</span></span
+        >
+        <button class="danger" type="button" @click="removeField(f.id)">
+          {{ t('app.delete') }}
+        </button>
       </div>
     </section>
 
@@ -222,6 +285,13 @@ async function logout() {
         />
         <button type="button" @click="invite">{{ t('app.invite') }}</button>
       </div>
+      <div v-if="inviteUrl" class="stack">
+        <p class="muted" style="margin: 0; word-break: break-all">{{ inviteUrl }}</p>
+        <div class="row">
+          <button type="button" @click="copyInvite">{{ t('app.copy') }}</button>
+          <button type="button" class="primary" @click="shareInvite">{{ t('app.share') }}</button>
+        </div>
+      </div>
 
       <strong>{{ t('app.members') }}</strong>
       <div v-for="m in members" :key="m.userId" class="row">
@@ -236,6 +306,5 @@ async function logout() {
     </section>
 
     <p class="muted">{{ t('app.attribution') }}</p>
-    <button class="danger" type="button" @click="logout">{{ t('app.logout') }}</button>
   </div>
 </template>

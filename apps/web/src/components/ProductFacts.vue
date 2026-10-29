@@ -233,10 +233,8 @@ const fields = computed<Fact[]>(() => {
     });
   }
   return rows.filter((field) => {
-    if (field.key === 'description' || field.key === 'ingredients') {
-      return editable || Boolean(field.value);
-    }
-    return true;
+    if (editable) return true;
+    return Boolean(field.value);
   });
 });
 
