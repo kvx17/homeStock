@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, provide, ref } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl } from '../api';
+import ProductFacts from '../components/ProductFacts.vue';
 
 const { t } = useI18n();
 const route = useRoute();
@@ -21,6 +22,7 @@ async function load() {
 }
 
 onMounted(load);
+provide('homestock:reload-products', load);
 
 async function createMarket() {
   await api('/markets', { method: 'POST', json: { name: marketName.value, kind: 'grocery' } });
@@ -61,7 +63,7 @@ async function createProduct() {
         <RouterLink
           v-for="p in products"
           :key="p.id"
-          class="card row"
+          class="card row product-card"
           :to="`/food/products/${p.id}`"
         >
           <img
@@ -71,8 +73,8 @@ async function createProduct() {
             alt=""
           />
           <div class="flex-1">
-            <div>{{ p.name }}</div>
-            <div class="muted">{{ p.brand || p.barcode || '—' }}</div>
+            <div class="product-name">{{ p.name }}</div>
+            <ProductFacts :product="p" variant="compact" />
           </div>
         </RouterLink>
         <div v-if="!products.length" class="muted">{{ t('app.empty') }}</div>

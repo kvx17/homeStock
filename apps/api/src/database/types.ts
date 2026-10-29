@@ -153,12 +153,16 @@ export interface CatalogProductDoc {
   name: string;
   brand?: string;
   quantityLabel?: string;
+  description?: string;
+  ingredientsText?: string;
   categories: string[];
   allergens: string[];
   nutriments?: Record<string, number>;
   nutriScore?: string;
   imageStorageKey?: string;
   source: CatalogSource;
+  /** All sources that contributed fields during enrichment. */
+  sources?: string[];
   attribution?: string;
   fetchedAt: Date;
   createdAt: Date;
@@ -169,7 +173,10 @@ export interface ProductDoc extends TenantBase {
   catalogProductId?: ObjectId | null;
   barcode?: string | null;
   name: string;
-  brand?: string;
+  brand?: string | null;
+  description?: string | null;
+  ingredientsText?: string | null;
+  quantityLabel?: string | null;
   minQuantity: number;
   unit: StockUnit;
   defaultContainerId?: ObjectId | null;

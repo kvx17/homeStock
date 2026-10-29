@@ -69,13 +69,22 @@ export class StockService {
           if (!existing) {
             let name = input.name;
             let brand: string | undefined;
+            let description: string | undefined;
+            let ingredientsText: string | undefined;
+            let quantityLabel: string | undefined;
             let catalogProductId: ObjectId | null = null;
             if (barcode) {
-              const catalog = await this.catalog.lookup(barcode);
+              const catalog = await this.catalog.lookup(barcode, false, name);
               if (catalog) {
                 catalogProductId = catalog._id;
-                name = name || catalog.name;
+                const nameIsBarcode =
+                  !!name &&
+                  name.replace(/\D/g, '') === barcode.replace(/\D/g, '');
+                name = !name || nameIsBarcode ? catalog.name : name;
                 brand = catalog.brand;
+                description = catalog.description;
+                ingredientsText = catalog.ingredientsText;
+                quantityLabel = catalog.quantityLabel;
               }
             }
             if (!name) conflict('Name required for new product');
@@ -93,13 +102,21 @@ export class StockService {
                 barcode,
                 name: name!,
                 brand,
+                description,
+                ingredientsText,
+                quantityLabel,
                 minQuantity: 0,
                 unit,
                 defaultContainerId: input.containerId
                   ? new ObjectId(input.containerId)
                   : null,
                 coverMediaId: null,
-                searchText: buildSearchText(name!, brand, barcode ?? undefined),
+                searchText: buildSearchText(
+                  name!,
+                  brand,
+                  barcode ?? undefined,
+                  description,
+                ),
               },
               { session },
             );

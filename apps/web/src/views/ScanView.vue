@@ -3,6 +3,7 @@ import { nextTick, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '../api';
+import ProductFacts from '../components/ProductFacts.vue';
 import { useBarcodeScanner } from '../composables/useBarcodeScanner';
 
 const { t } = useI18n();
@@ -152,7 +153,11 @@ onMounted(() => {
     <div v-if="sheet" class="sheet" @click.self="sheet = null">
       <div class="panel stack">
         <h3>{{ sheet.product?.name || sheet.catalog?.name || t('app.unknownProduct') }}</h3>
-        <p class="muted">{{ sheet.barcode }}</p>
+        <ProductFacts
+          :product="sheet.product ? { ...sheet.product, barcode: sheet.product.barcode || sheet.barcode } : { barcode: sheet.barcode }"
+          :catalog="sheet.catalog"
+          variant="compact"
+        />
         <label v-if="!sheet.product">
           {{ t('app.name') }}
           <input v-model="newName" :placeholder="t('app.enterName')" required />

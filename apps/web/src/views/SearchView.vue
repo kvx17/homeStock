@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '../api';
+import ProductFacts from '../components/ProductFacts.vue';
 import { useBarcodeScanner } from '../composables/useBarcodeScanner';
 
 const { t } = useI18n();
@@ -114,29 +115,43 @@ async function addFromCatalog(hit: {
       <div class="stack">
         <section v-if="result.food?.length" class="card stack">
           <strong>{{ t('app.food') }}</strong>
-          <RouterLink v-for="p in result.food" :key="p.id" :to="`/food/products/${p.id}`">
-            {{ p.name }}
-            <span v-if="p.brand" class="muted"> · {{ p.brand }}</span>
-          </RouterLink>
+          <div class="product-hit-list">
+            <RouterLink
+              v-for="p in result.food"
+              :key="p.id"
+              class="product-hit"
+              :to="`/food/products/${p.id}`"
+            >
+              <div class="product-name">{{ p.name }}</div>
+              <ProductFacts :product="p" variant="compact" />
+            </RouterLink>
+          </div>
         </section>
         <section v-if="result.catalog?.length" class="card stack">
           <strong>{{ t('app.openFoodFacts') }}</strong>
-          <div v-for="c in result.catalog" :key="c.barcode" class="row">
-            <div class="flex-1">
-              <div>{{ c.name }}</div>
-              <p class="muted" style="margin:0">
-                <span v-if="c.brand">{{ c.brand }} · </span>{{ c.barcode }}
-                <span v-if="c.quantityLabel"> · {{ c.quantityLabel }}</span>
-              </p>
+          <div class="product-hit-list">
+            <div v-for="c in result.catalog" :key="c.barcode" class="product-hit row">
+              <img
+                v-if="c.imageUrl"
+                class="thumb"
+                :src="c.imageUrl"
+                alt=""
+                width="40"
+                height="40"
+              />
+              <div class="flex-1">
+                <div class="product-name">{{ c.name }}</div>
+                <ProductFacts :catalog="c" variant="compact" />
+              </div>
+              <button
+                class="primary"
+                type="button"
+                :disabled="adding === c.barcode"
+                @click="addFromCatalog(c)"
+              >
+                {{ t('app.add') }}
+              </button>
             </div>
-            <button
-              class="primary"
-              type="button"
-              :disabled="adding === c.barcode"
-              @click="addFromCatalog(c)"
-            >
-              {{ t('app.add') }}
-            </button>
           </div>
           <p class="muted" style="margin:0;font-size:0.85em">{{ t('app.attribution') }}</p>
         </section>

@@ -219,6 +219,7 @@ export const createProductSchema = z
     barcode: z.string().max(32).optional(),
     name: z.string().min(1).max(160),
     brand: z.string().max(80).optional(),
+    description: z.string().max(2000).optional(),
     minQuantity: z.number().nonnegative().default(0),
     unit: z.enum(STOCK_UNITS).default('piece'),
     defaultContainerId: objectIdSchema.optional(),
@@ -228,13 +229,25 @@ export const createProductSchema = z
 export const updateProductSchema = z
   .object({
     name: z.string().min(1).max(160).optional(),
-    brand: z.string().max(80).optional().nullable(),
+    brand: z.string().max(200).optional().nullable(),
+    quantityLabel: z.string().max(120).optional().nullable(),
+    description: z.string().max(4000).optional().nullable(),
+    ingredientsText: z.string().max(8000).optional().nullable(),
+    barcode: z.string().max(32).optional().nullable(),
     minQuantity: z.number().nonnegative().optional(),
     unit: z.enum(STOCK_UNITS).optional(),
     defaultContainerId: objectIdSchema.optional().nullable(),
     coverMediaId: objectIdSchema.optional().nullable(),
   })
   .strict();
+
+/** Manual catalog re-query for a household product (optional custom search text). */
+export const productQuerySchema = z
+  .object({
+    query: z.string().min(1).max(160).optional(),
+  })
+  .strict();
+
 
 export const stockAddSchema = z
   .object({

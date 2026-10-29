@@ -10,8 +10,11 @@ import { logger } from '../common/logger';
 import { RETAILERS, runRetailerLookups, type CatalogRetailerHit } from './retailer';
 import {
   catalogAttribution,
+  fillMissingCatalogFetch,
   mapOffV2Response,
+  mapOpenGtinDbText,
   mapUpcItemDbResponse,
+  mergeCatalogFetches,
   type CatalogFetch,
 } from './catalog.mappers';
 
@@ -48,11 +51,15 @@ const OFF_SEARCH_FIELDS = [
   'nutriscore_grade',
 ].join(',');
 
-const UPCITEMDB_URL = 'https://api.upcitemdb.com/prod/trial/lookup';
+const UPCITEMDB_LOOKUP = 'https://api.upcitemdb.com/prod/trial/lookup';
+const UPCITEMDB_SEARCH = 'https://api.upcitemdb.com/prod/trial/search';
+const OPENGTINDB_URL = 'https://opengtindb.org/';
 const FETCH_MS = 8000;
 
 /** Skip UPCitemdb until this time after a 429 / daily-cap response. */
 let upcitemdbCooldownUntil = 0;
+
+type SourcedFetch = { source: string; fetch: CatalogFetch };
 
 @Injectable()
 export class CatalogService {
@@ -63,7 +70,7 @@ export class CatalogService {
   }
 
   private userAgent() {
-    return `HomeStock/${env.appVersion} (self-hosted)`;
+    return `HomeStock/${env.appVersion} (self-hosted; contact local admin)`;
   }
 
   /** Full-text food search via Open Food Facts Search-a-licious. */
@@ -120,71 +127,184 @@ export class CatalogService {
     }
   }
 
-  async lookup(barcodeRaw: string, forceRefresh = false): Promise<CatalogProductDoc | null> {
+  /**
+   * Lookup by barcode. Queries every free source and merges fields.
+   * After a title is known, runs text-search fallbacks to fill gaps.
+   * Optional `titleQuery` overrides the search string for fallbacks (manual push).
+   */
+  async lookup(
+    barcodeRaw: string,
+    forceRefresh = false,
+    titleQuery?: string,
+  ): Promise<CatalogProductDoc | null> {
     const barcode = normalizeBarcode(barcodeRaw);
     if (!barcode) return null;
 
-    if (!forceRefresh) {
-      const cached = await this.c().catalogProducts.findOne({ barcode });
-      if (cached) return cached;
-    }
+    const cached = await this.c().catalogProducts.findOne({ barcode });
+    if (!forceRefresh && cached) return cached;
+
+    const hits: SourcedFetch[] = [];
 
     for (const src of OFF_SOURCES) {
       const fetched = await this.fetchFromOff(src.base, barcode, src.source);
-      if (fetched) {
-        return this.persist(barcode, fetched, src.source, catalogAttribution(src.source));
-      }
+      if (fetched) hits.push({ source: src.source, fetch: fetched });
     }
 
     const upc = await this.fetchFromUpcItemDb(barcode);
-    if (upc) {
-      return this.persist(barcode, upc, 'upcitemdb', catalogAttribution('upcitemdb'));
-    }
+    if (upc) hits.push({ source: 'upcitemdb', fetch: upc });
+
+    const gtin = await this.fetchFromOpenGtinDb(barcode);
+    if (gtin) hits.push({ source: 'opengtindb', fetch: gtin });
 
     const retailerHit = await runRetailerLookups(RETAILERS, barcode);
     if (retailerHit) {
-      return this.persist(
-        barcode,
-        retailerHitToFetch(retailerHit.hit),
-        retailerHit.retailer.key as CatalogSource,
-        retailerHit.retailer.attribution,
-      );
+      hits.push({
+        source: retailerHit.retailer.key,
+        fetch: retailerHitToFetch(retailerHit.hit),
+      });
     }
 
-    return null;
+    let merged = mergeCatalogFetches(hits);
+
+    // Keep prior cache as a base when remotes miss or only partially fill.
+    if (cached) {
+      const fromCache: CatalogFetch = {
+        name: cached.name,
+        brand: cached.brand,
+        quantityLabel: cached.quantityLabel,
+        description: cached.description,
+        ingredientsText: cached.ingredientsText,
+        categories: cached.categories ?? [],
+        allergens: cached.allergens ?? [],
+        nutriments: cached.nutriments,
+        nutriScore: cached.nutriScore,
+      };
+      if (merged) {
+        merged = {
+          merged: fillMissingCatalogFetch(merged.merged, fromCache),
+          sources: [...new Set([...merged.sources, ...(cached.sources ?? [cached.source])])],
+          attribution: '',
+        };
+        merged.attribution = merged.sources.map(catalogAttribution).join(' · ');
+      } else {
+        merged = {
+          merged: fromCache,
+          sources: [...new Set(cached.sources ?? [cached.source])],
+          attribution: cached.attribution || catalogAttribution(cached.source),
+        };
+      }
+    }
+
+    if (!merged) return null;
+
+    const searchTerm = (titleQuery?.trim() || merged.merged.name || '').trim();
+    if (searchTerm) {
+      const enriched = await this.enrichFromTitleSearch(merged.merged, searchTerm);
+      const sources = [...new Set([...merged.sources, ...enriched.sources])];
+      merged = {
+        merged: enriched.fetch,
+        sources,
+        attribution: sources.map(catalogAttribution).join(' · '),
+      };
+    }
+
+    return this.persist(barcode, merged.merged, merged.sources, merged.attribution);
+  }
+
+  /**
+   * Re-query all sources for a barcode (and optional title) and merge into cache.
+   * Always force-refreshes remote data.
+   */
+  async queryEnrich(
+    barcodeRaw: string,
+    titleQuery?: string,
+  ): Promise<CatalogProductDoc | null> {
+    return this.lookup(barcodeRaw, true, titleQuery);
+  }
+
+  private async enrichFromTitleSearch(
+    base: CatalogFetch,
+    title: string,
+  ): Promise<{ fetch: CatalogFetch; sources: string[] }> {
+    let current = base;
+    const sources: string[] = [];
+
+    // Prefer OFF search hits that match this title closely for missing fields.
+    const offHits = await this.searchFood(title, 5);
+    for (const hit of offHits) {
+      // Same barcode is ideal; otherwise use name match to fill description-ish fields.
+      const asFetch: CatalogFetch = {
+        name: hit.name,
+        brand: hit.brand,
+        quantityLabel: hit.quantityLabel,
+        categories: [],
+        allergens: [],
+        nutriScore: hit.nutriScore,
+        imageUrl: hit.imageUrl,
+      };
+      const before = JSON.stringify(current);
+      current = fillMissingCatalogFetch(current, asFetch);
+      if (JSON.stringify(current) !== before) sources.push('openfoodfacts');
+    }
+
+    // OFF CGI search (structured) — useful when Search-a-licious is down.
+    const cgi = await this.fetchOffCgiSearch(title);
+    if (cgi) {
+      const before = JSON.stringify(current);
+      current = fillMissingCatalogFetch(current, cgi);
+      if (JSON.stringify(current) !== before) sources.push('openfoodfacts');
+    }
+
+    const upcSearch = await this.fetchUpcItemDbSearch(title);
+    if (upcSearch) {
+      const before = JSON.stringify(current);
+      current = fillMissingCatalogFetch(current, upcSearch);
+      if (JSON.stringify(current) !== before) sources.push('upcitemdb');
+    }
+
+    return { fetch: current, sources: [...new Set(sources)] };
   }
 
   private async persist(
     barcode: string,
     fetched: CatalogFetch,
-    source: CatalogSource,
+    sources: string[],
     attribution: string,
   ): Promise<CatalogProductDoc> {
     const now = new Date();
-    const id = new ObjectId();
-    let imageStorageKey: string | undefined;
-    if (fetched.imageUrl) {
+    const existing = await this.c().catalogProducts.findOne({ barcode });
+    const id = existing?._id ?? new ObjectId();
+    let imageStorageKey = existing?.imageStorageKey;
+    if (fetched.imageUrl && !imageStorageKey) {
       imageStorageKey = await this.media.saveRemoteImage(
         new ObjectId('000000000000000000000000'),
         id,
         fetched.imageUrl,
       );
     }
-    // Never $set _id — Mongo rejects conflict with $setOnInsert._id on upsert.
+
+    const primarySource = (sources[0] ?? 'manual_global') as CatalogSource;
     const fields: Omit<CatalogProductDoc, '_id'> = {
       barcode,
       name: fetched.name,
-      brand: fetched.brand,
-      quantityLabel: fetched.quantityLabel,
-      categories: fetched.categories,
-      allergens: fetched.allergens,
-      nutriments: fetched.nutriments,
-      nutriScore: fetched.nutriScore,
+      brand: fetched.brand ?? existing?.brand,
+      quantityLabel: fetched.quantityLabel ?? existing?.quantityLabel,
+      description: fetched.description ?? existing?.description,
+      ingredientsText: fetched.ingredientsText ?? existing?.ingredientsText,
+      categories: [
+        ...new Set([...(fetched.categories ?? []), ...(existing?.categories ?? [])]),
+      ].slice(0, 40),
+      allergens: [
+        ...new Set([...(fetched.allergens ?? []), ...(existing?.allergens ?? [])]),
+      ].slice(0, 40),
+      nutriments: fetched.nutriments ?? existing?.nutriments,
+      nutriScore: fetched.nutriScore ?? existing?.nutriScore,
       imageStorageKey,
-      source,
+      source: primarySource,
+      sources: [...new Set([...(existing?.sources ?? []), ...sources])],
       attribution,
       fetchedAt: now,
-      createdAt: now,
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
     await this.c().catalogProducts.updateOne(
@@ -218,16 +338,36 @@ export class CatalogService {
     }
   }
 
+  private async fetchOffCgiSearch(query: string): Promise<CatalogFetch | null> {
+    const url =
+      `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(query)}` +
+      `&search_simple=1&action=process&json=1&page_size=1` +
+      `&tagtype_0=countries&tag_contains_0=contains&tag_0=slovakia`;
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': this.userAgent() },
+        signal: AbortSignal.timeout(FETCH_MS),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { products?: Record<string, unknown>[] };
+      const product = data.products?.[0];
+      if (!product) return null;
+      return mapOffV2Response({ status: 1, product });
+    } catch (err) {
+      logger.warn({ err, query }, 'OFF CGI search failed');
+      return null;
+    }
+  }
+
   private async fetchFromUpcItemDb(barcode: string): Promise<CatalogFetch | null> {
     if (Date.now() < upcitemdbCooldownUntil) return null;
-    const url = `${UPCITEMDB_URL}?upc=${encodeURIComponent(barcode)}`;
+    const url = `${UPCITEMDB_LOOKUP}?upc=${encodeURIComponent(barcode)}`;
     try {
       const res = await fetch(url, {
         headers: { 'User-Agent': this.userAgent() },
         signal: AbortSignal.timeout(FETCH_MS),
       });
       if (res.status === 429) {
-        // Trial tier daily/rate limit — skip for the rest of the UTC day.
         const endOfDay = new Date();
         endOfDay.setUTCHours(24, 0, 0, 0);
         upcitemdbCooldownUntil = endOfDay.getTime();
@@ -241,6 +381,7 @@ export class CatalogService {
         items?: Array<{
           title?: string;
           brand?: string;
+          description?: string;
           size?: string;
           category?: string;
           images?: string[];
@@ -249,6 +390,56 @@ export class CatalogService {
       return mapUpcItemDbResponse(data);
     } catch (err) {
       logger.warn({ err, barcode }, 'UPCitemdb fetch failed');
+      return null;
+    }
+  }
+
+  private async fetchUpcItemDbSearch(query: string): Promise<CatalogFetch | null> {
+    if (Date.now() < upcitemdbCooldownUntil) return null;
+    const url = `${UPCITEMDB_SEARCH}?s=${encodeURIComponent(query)}&type=product`;
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': this.userAgent() },
+        signal: AbortSignal.timeout(FETCH_MS),
+      });
+      if (res.status === 429) {
+        const endOfDay = new Date();
+        endOfDay.setUTCHours(24, 0, 0, 0);
+        upcitemdbCooldownUntil = endOfDay.getTime();
+        return null;
+      }
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        items?: Array<{
+          title?: string;
+          brand?: string;
+          description?: string;
+          size?: string;
+          category?: string;
+          images?: string[];
+        }>;
+      };
+      return mapUpcItemDbResponse({ items: data.items });
+    } catch (err) {
+      logger.warn({ err, query }, 'UPCitemdb search failed');
+      return null;
+    }
+  }
+
+  private async fetchFromOpenGtinDb(barcode: string): Promise<CatalogFetch | null> {
+    const userid = env.openGtinDbUserId;
+    if (!userid) return null;
+    const url = `${OPENGTINDB_URL}?ean=${encodeURIComponent(barcode)}&cmd=query&queryid=${encodeURIComponent(userid)}`;
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': this.userAgent() },
+        signal: AbortSignal.timeout(FETCH_MS),
+      });
+      if (!res.ok) return null;
+      const text = await res.text();
+      return mapOpenGtinDbText(text);
+    } catch (err) {
+      logger.warn({ err, barcode }, 'OpenGTINDB fetch failed');
       return null;
     }
   }

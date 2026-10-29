@@ -4,7 +4,12 @@ import { SCHEMA_VERSION, buildSearchText, normalizeBarcode } from '@homestock/sh
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
 import { conflict, notFound } from '../common/errors';
-import type { HouseholdScope, StockUnit } from '../database/types';
+import type {
+  CatalogProductDoc,
+  HouseholdScope,
+  ProductDoc,
+  StockUnit,
+} from '../database/types';
 import { CatalogService } from '../catalog/catalog.service';
 
 @Injectable()
@@ -28,6 +33,8 @@ export class ProductsService {
     let catalog = null;
     if (doc!.catalogProductId) {
       catalog = await this.c().catalogProducts.findOne({ _id: doc!.catalogProductId });
+    } else if (doc!.barcode) {
+      catalog = await this.c().catalogProducts.findOne({ barcode: doc!.barcode });
     }
     const offers = await this.c()
       .productOffers.find({ householdId: scope.householdId, productId: id })
@@ -38,7 +45,12 @@ export class ProductsService {
     return { product: doc, catalog, offers, lots };
   }
 
-  async lookupBarcode(scope: HouseholdScope, barcodeRaw: string, refresh = false) {
+  async lookupBarcode(
+    scope: HouseholdScope,
+    barcodeRaw: string,
+    refresh = false,
+    titleQuery?: string,
+  ) {
     const barcode = normalizeBarcode(barcodeRaw ?? '');
     if (!barcode) return { barcode: null, product: null, catalog: null };
 
@@ -46,7 +58,7 @@ export class ProductsService {
       householdId: scope.householdId,
       barcode,
     });
-    const catalog = await this.catalog.lookup(barcode, refresh);
+    const catalog = await this.catalog.lookup(barcode, refresh, titleQuery);
     return { barcode, product, catalog };
   }
 
@@ -56,6 +68,7 @@ export class ProductsService {
       barcode?: string;
       name: string;
       brand?: string;
+      description?: string;
       minQuantity?: number;
       unit?: StockUnit;
       defaultContainerId?: string;
@@ -71,37 +84,47 @@ export class ProductsService {
       if (existing) conflict('Product with this barcode already exists');
     }
 
-    let catalogProductId: ObjectId | null = null;
-    let brand = input.brand;
-    let name = input.name;
+    let catalog: CatalogProductDoc | null = null;
     if (barcode) {
-      const catalog = await this.catalog.lookup(barcode);
-      if (catalog) {
-        catalogProductId = catalog._id;
-        if (!brand) brand = catalog.brand;
-        if (!name || name === barcode) name = catalog.name;
-      }
+      catalog = await this.catalog.lookup(barcode, false, input.name);
     }
 
+    const filled = this.mergeProductFields(
+      {
+        name: input.name,
+        brand: input.brand,
+        description: input.description,
+      },
+      catalog,
+    );
+
     const now = new Date();
-    const doc = {
+    const doc: ProductDoc = {
       _id: new ObjectId(),
       householdId: scope.householdId,
       schemaVersion: SCHEMA_VERSION,
       createdAt: now,
       updatedAt: now,
       createdBy: scope.userId,
-      catalogProductId,
+      catalogProductId: catalog?._id ?? null,
       barcode,
-      name,
-      brand,
+      name: filled.name,
+      brand: filled.brand,
+      description: filled.description,
+      ingredientsText: filled.ingredientsText,
+      quantityLabel: filled.quantityLabel,
       minQuantity: input.minQuantity ?? 0,
       unit: input.unit ?? 'piece',
       defaultContainerId: input.defaultContainerId
         ? new ObjectId(input.defaultContainerId)
         : null,
       coverMediaId: null,
-      searchText: buildSearchText(name, brand, barcode ?? undefined),
+      searchText: buildSearchText(
+        filled.name,
+        filled.brand,
+        barcode ?? undefined,
+        filled.description,
+      ),
     };
     await this.c().products.insertOne(doc);
     return doc;
@@ -113,6 +136,10 @@ export class ProductsService {
     input: {
       name?: string;
       brand?: string | null;
+      quantityLabel?: string | null;
+      description?: string | null;
+      ingredientsText?: string | null;
+      barcode?: string | null;
       minQuantity?: number;
       unit?: StockUnit;
       defaultContainerId?: string | null;
@@ -122,8 +149,30 @@ export class ProductsService {
     const current = await this.c().products.findOne({ _id: id, householdId: scope.householdId });
     if (!current) notFound('Product');
     const set: Record<string, unknown> = { updatedAt: new Date() };
-    if (input.name !== undefined) set.name = input.name;
-    if (input.brand !== undefined) set.brand = input.brand;
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (!name) conflict('Name required');
+      set.name = name;
+    }
+    if (input.brand !== undefined) set.brand = blankToNull(input.brand);
+    if (input.quantityLabel !== undefined) set.quantityLabel = blankToNull(input.quantityLabel);
+    if (input.description !== undefined) set.description = blankToNull(input.description);
+    if (input.ingredientsText !== undefined) set.ingredientsText = blankToNull(input.ingredientsText);
+    if (input.barcode !== undefined) {
+      if (input.barcode == null || !input.barcode.trim()) {
+        set.barcode = null;
+      } else {
+        const barcode = normalizeBarcode(input.barcode);
+        if (!barcode) conflict('Invalid barcode');
+        const existing = await this.c().products.findOne({
+          householdId: scope.householdId,
+          barcode,
+          _id: { $ne: id },
+        });
+        if (existing) conflict('Product with this barcode already exists');
+        set.barcode = barcode;
+      }
+    }
     if (input.minQuantity !== undefined) set.minQuantity = input.minQuantity;
     if (input.unit !== undefined) set.unit = input.unit;
     if (input.defaultContainerId !== undefined) {
@@ -134,16 +183,84 @@ export class ProductsService {
     if (input.coverMediaId !== undefined) {
       set.coverMediaId = input.coverMediaId ? new ObjectId(input.coverMediaId) : null;
     }
-    set.searchText = buildSearchText(
-      (set.name as string) ?? current!.name,
-      ((set.brand as string | null) ?? current!.brand) || undefined,
-      current!.barcode ?? undefined,
-    );
+    const name = (set.name as string) ?? current!.name;
+    const brand = (input.brand !== undefined ? set.brand : current!.brand) as string | null | undefined;
+    const barcode = (input.barcode !== undefined ? set.barcode : current!.barcode) as
+      | string
+      | null
+      | undefined;
+    const description = (
+      input.description !== undefined ? set.description : current!.description
+    ) as string | null | undefined;
+    const quantityLabel = (
+      input.quantityLabel !== undefined ? set.quantityLabel : current!.quantityLabel
+    ) as string | null | undefined;
+    set.searchText = buildSearchText(name, brand, barcode, description, quantityLabel);
     return this.c().products.findOneAndUpdate(
       { _id: id, householdId: scope.householdId },
       { $set: set },
       { returnDocument: 'after' },
     );
+  }
+
+  /**
+   * Manually push a catalog re-query for this product.
+   * Uses barcode + optional custom query (or product name) across all free APIs,
+   * then fills any missing household product fields from the merged catalog.
+   */
+  async queryCatalog(
+    scope: HouseholdScope,
+    id: ObjectId,
+    input: { query?: string } = {},
+  ) {
+    const product = await this.c().products.findOne({
+      _id: id,
+      householdId: scope.householdId,
+    });
+    if (!product) notFound('Product');
+    if (!product!.barcode) conflict('Product has no barcode to query');
+
+    const titleQuery = input.query?.trim() || product!.name;
+    const catalog = await this.catalog.queryEnrich(product!.barcode, titleQuery);
+    if (!catalog) {
+      return { product, catalog: null, updated: false };
+    }
+
+    const filled = this.mergeProductFields(
+      {
+        name: product!.name,
+        brand: product!.brand,
+        description: product!.description,
+        ingredientsText: product!.ingredientsText,
+        quantityLabel: product!.quantityLabel,
+      },
+      catalog,
+    );
+
+    const now = new Date();
+    const updated = await this.c().products.findOneAndUpdate(
+      { _id: id, householdId: scope.householdId },
+      {
+        $set: {
+          catalogProductId: catalog._id,
+          name: filled.name,
+          brand: filled.brand,
+          description: filled.description,
+          ingredientsText: filled.ingredientsText,
+          quantityLabel: filled.quantityLabel,
+          searchText: buildSearchText(
+            filled.name,
+            filled.brand,
+            product!.barcode ?? undefined,
+            filled.description,
+          ),
+          updatedAt: now,
+        },
+      },
+      { returnDocument: 'after' },
+    );
+
+    return { product: updated, catalog, updated: true };
   }
 
   async observePrice(
@@ -206,4 +323,53 @@ export class ProductsService {
       .limit(100)
       .toArray();
   }
+
+  /** Prefer existing product values; fill blanks from catalog. */
+  mergeProductFields(
+    current: {
+      name: string;
+      brand?: string | null;
+      description?: string | null;
+      ingredientsText?: string | null;
+      quantityLabel?: string | null;
+    },
+    catalog: CatalogProductDoc | null,
+  ) {
+    if (!catalog) {
+      return {
+        name: current.name,
+        brand: current.brand,
+        description: current.description,
+        ingredientsText: current.ingredientsText,
+        quantityLabel: current.quantityLabel,
+      };
+    }
+    const nameIsBarcode =
+      current.name &&
+      catalog.barcode &&
+      current.name.replace(/\D/g, '') === catalog.barcode.replace(/\D/g, '');
+    return {
+      name: !current.name || nameIsBarcode ? catalog.name : current.name,
+      brand: keepEdited(current.brand, catalog.brand),
+      description: keepEdited(current.description, catalog.description),
+      ingredientsText: keepEdited(current.ingredientsText, catalog.ingredientsText),
+      quantityLabel: keepEdited(current.quantityLabel, catalog.quantityLabel),
+    };
+  }
+}
+
+/** null means the user cleared the field; do not refill it from a catalog. */
+function keepEdited(
+  current: string | null | undefined,
+  incoming?: string,
+): string | null | undefined {
+  if (current === null) return null;
+  if (typeof current === 'string' && current.trim()) return current;
+  return incoming;
+}
+
+function blankToNull(value: string | null): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
 }

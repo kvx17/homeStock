@@ -14,6 +14,7 @@ import {
   createMarketSchema,
   createProductSchema,
   priceObserveSchema,
+  productQuerySchema,
   shoppingBoughtSchema,
   shoppingItemCreateSchema,
   stockAddSchema,
@@ -96,9 +97,15 @@ export class FoodController {
     @Req() req: AuthedRequest,
     @Query('barcode') barcode: string,
     @Query('refresh') refresh?: string,
+    @Query('q') titleQuery?: string,
   ) {
     return serialize(
-      await this.products.lookupBarcode(scope(req), barcode, refresh === '1'),
+      await this.products.lookupBarcode(
+        scope(req),
+        barcode,
+        refresh === '1',
+        titleQuery,
+      ),
     );
   }
 
@@ -115,6 +122,18 @@ export class FoodController {
     @Body(new ZodPipe(createProductSchema)) body: Parameters<ProductsService['create']>[1],
   ) {
     return serialize(await this.products.create(scope(req), body));
+  }
+
+  @Post('products/:id/query')
+  @Auth()
+  async queryProduct(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body(new ZodPipe(productQuerySchema)) body: { query?: string },
+  ) {
+    return serialize(
+      await this.products.queryCatalog(scope(req), toObjectId(id), body),
+    );
   }
 
   @Patch('products/:id')

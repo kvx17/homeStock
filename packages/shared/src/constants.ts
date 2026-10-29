@@ -53,5 +53,6 @@ export const CATALOG_SOURCES = [
   'openbeautyfacts',
   'openpetfoodfacts',
   'upcitemdb',
+  'opengtindb',
   'manual_global',
 ] as const;

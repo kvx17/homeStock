@@ -1,18 +1,32 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
+import ProductFacts, { type ProductFactPatch } from '../components/ProductFacts.vue';
 
 const route = useRoute();
 const { t } = useI18n();
+const reloadProducts = inject<(() => Promise<void>) | undefined>('homestock:reload-products');
 const data = ref<any>(null);
 const prices = ref<any[]>([]);
 const qty = ref(1);
+const queryText = ref('');
+const querying = ref(false);
+const queryMsg = ref('');
+const editingName = ref(false);
+const nameDraft = ref('');
+const nameError = ref('');
+const nameBusy = ref(false);
+const nameInput = ref<HTMLInputElement | null>(null);
+let ignoreNameBlur = false;
 
 async function load() {
   data.value = await api(`/products/${route.params.id}`);
   prices.value = await api(`/products/${route.params.id}/prices`);
+  if (!queryText.value && data.value?.product?.name) {
+    queryText.value = data.value.product.name;
+  }
 }
 onMounted(load);
 watch(() => route.params.id, load);
@@ -46,10 +60,83 @@ async function onPhoto(e: Event) {
   await load();
 }
 
-async function refreshCatalog() {
-  if (!data.value?.product?.barcode) return;
-  await api(`/products/lookup?barcode=${encodeURIComponent(data.value.product.barcode)}&refresh=1`);
+async function saveProduct(patch: ProductFactPatch & { name?: string }) {
+  await api(`/products/${route.params.id}`, { method: 'PATCH', json: patch });
   await load();
+  await reloadProducts?.();
+}
+
+function beginName() {
+  nameDraft.value = data.value?.product?.name ?? '';
+  nameError.value = '';
+  ignoreNameBlur = false;
+  editingName.value = true;
+  nextTick(() => {
+    nameInput.value?.focus();
+    nameInput.value?.select();
+  });
+}
+
+function cancelName() {
+  ignoreNameBlur = true;
+  editingName.value = false;
+  nameError.value = '';
+}
+
+async function commitName() {
+  if (ignoreNameBlur) {
+    ignoreNameBlur = false;
+    return;
+  }
+  if (!editingName.value || nameBusy.value) return;
+  const next = nameDraft.value.trim();
+  const prev = String(data.value?.product?.name ?? '');
+  if (!next) {
+    nameError.value = t('app.enterName');
+    return;
+  }
+  if (next === prev) {
+    editingName.value = false;
+    nameError.value = '';
+    return;
+  }
+  nameBusy.value = true;
+  editingName.value = false;
+  try {
+    await saveProduct({ name: next });
+    if (queryText.value === prev) queryText.value = next;
+    nameError.value = '';
+  } catch (e) {
+    nameDraft.value = next;
+    editingName.value = true;
+    nameError.value = e instanceof Error ? e.message : String(e);
+    nextTick(() => nameInput.value?.focus());
+  } finally {
+    nameBusy.value = false;
+  }
+}
+
+async function pushQuery() {
+  if (!data.value?.product?.barcode || querying.value) return;
+  querying.value = true;
+  queryMsg.value = '';
+  try {
+    const body: { query?: string } = {};
+    const q = queryText.value.trim();
+    if (q) body.query = q;
+    const res = await api<any>(`/products/${route.params.id}/query`, {
+      method: 'POST',
+      json: body,
+    });
+    queryMsg.value = res.updated
+      ? t('app.queryDone')
+      : t('app.queryNoNew');
+    await load();
+  } catch (e) {
+    queryMsg.value = String(e);
+  } finally {
+    querying.value = false;
+  }
 }
 </script>
 
@@ -67,25 +154,62 @@ async function refreshCatalog() {
         style="width:72px;height:72px"
       />
       <div class="flex-1">
-        <h2 class="page-title">{{ data.product.name }}</h2>
-        <div class="muted">{{ data.product.brand }} · {{ data.product.barcode }}</div>
+        <h2 class="page-title">
+          <input
+            v-if="editingName"
+            ref="nameInput"
+            v-model="nameDraft"
+            class="title-input"
+            type="text"
+            maxlength="160"
+            :aria-label="t('app.name')"
+            :disabled="nameBusy"
+            @keydown.enter.prevent="commitName"
+            @keydown.esc.prevent="cancelName"
+            @blur="commitName"
+          />
+          <button v-else type="button" class="fact-title" @click="beginName">
+            {{ data.product.name }}
+          </button>
+        </h2>
+        <p v-if="nameError" class="error-text fact-error">{{ nameError }}</p>
       </div>
     </div>
-    <p v-if="data.catalog" class="muted">{{ data.catalog.attribution || t('app.attribution') }}</p>
+
+    <section class="card stack">
+      <strong>{{ t('app.details') }}</strong>
+      <ProductFacts :product="data.product" :catalog="data.catalog" :save="saveProduct" />
+      <p v-if="data.catalog" class="muted fine">
+        {{ data.catalog.attribution || t('app.attribution') }}
+      </p>
+    </section>
+
     <div class="row">
       <label class="flex-1" style="max-width:120px">
         {{ t('app.quantity') }}
         <input v-model.number="qty" type="number" min="0.01" step="any" />
       </label>
       <button class="primary" type="button" @click="addStock">{{ t('app.addStock') }}</button>
-      <button v-if="data.product.barcode" type="button" @click="refreshCatalog">
-        {{ t('app.refreshCatalog') }}
-      </button>
       <label>
         {{ t('app.photos') }}
         <input type="file" accept="image/*" @change="onPhoto" />
       </label>
     </div>
+
+    <section v-if="data.product.barcode" class="card stack">
+      <strong>{{ t('app.queryCatalog') }}</strong>
+      <p class="muted" style="margin:0;font-size:0.9em">{{ t('app.queryCatalogHint') }}</p>
+      <label>
+        {{ t('app.searchQuery') }}
+        <input v-model="queryText" type="text" maxlength="160" :placeholder="data.product.name" />
+      </label>
+      <div class="row">
+        <button class="primary" type="button" :disabled="querying" @click="pushQuery">
+          {{ querying ? t('app.loading') : t('app.queryCatalog') }}
+        </button>
+      </div>
+      <p v-if="queryMsg" class="muted" style="margin:0">{{ queryMsg }}</p>
+    </section>
 
     <section class="card stack">
       <strong>{{ t('app.quantity') }}</strong>

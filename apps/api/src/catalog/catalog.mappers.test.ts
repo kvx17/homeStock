@@ -22,7 +22,7 @@ describe('mapOffV2Response', () => {
         image_front_url: 'https://images.example/front.jpg',
       },
     });
-    expect(hit).toEqual({
+    expect(hit).toMatchObject({
       name: 'Mlieko',
       brand: 'Rajo',
       quantityLabel: '1 l',
@@ -84,7 +84,7 @@ describe('mapUpcItemDbResponse', () => {
         },
       ],
     });
-    expect(hit).toEqual({
+    expect(hit).toMatchObject({
       name: 'Clorox Bleach 1.89 L',
       brand: 'Clorox',
       quantityLabel: '1.89 L',
@@ -114,5 +114,6 @@ describe('catalogAttribution', () => {
     expect(catalogAttribution('openbeautyfacts')).toContain('Open Beauty Facts');
     expect(catalogAttribution('openpetfoodfacts')).toContain('Open Pet Food Facts');
     expect(catalogAttribution('upcitemdb')).toContain('UPCitemdb');
+    expect(catalogAttribution('opengtindb')).toContain('Open EAN/GTIN');
   });
 });

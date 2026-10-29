@@ -237,6 +237,186 @@ table.data th { background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev)); p
 .thumb {
   width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--border);
 }
+
+.product-name {
+  font-weight: 600;
+  line-height: 1.3;
+}
+.product-card {
+  align-items: flex-start;
+}
+.product-card .thumb {
+  width: 56px;
+  height: 56px;
+}
+.product-hit-list {
+  display: grid;
+}
+.product-hit {
+  display: block;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border);
+}
+.product-hit-list > :first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.product-hit-list > :last-child {
+  padding-bottom: 0;
+}
+.product-hit.row {
+  display: flex;
+  align-items: flex-start;
+}
+.product-facts.compact {
+  margin-top: 0.45rem;
+}
+
+.product-facts .facts,
+.nutrition {
+  margin: 0;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.85rem 1rem;
+}
+.facts > div,
+.nutrition > div {
+  min-width: 0;
+}
+.facts dt,
+.facts-label,
+.nutrition dt {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.facts dd,
+.nutrition dd {
+  margin: 0.2rem 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.facts dd.is-empty,
+.nutrition dd.is-empty {
+  color: var(--muted);
+  font-weight: 500;
+}
+.facts-wide {
+  grid-column: 1 / -1;
+}
+.facts-wide dd {
+  font-weight: 500;
+  line-height: 1.45;
+}
+.facts-block {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.nutrition {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.5rem;
+}
+.nutrition > div {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  background: color-mix(in srgb, var(--bg) 65%, var(--bg-elev));
+}
+.nutri-score {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0 0.35rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.product-facts.compact .facts {
+  grid-template-columns: repeat(auto-fit, minmax(7.25rem, 1fr));
+  gap: 0.4rem 0.75rem;
+}
+.product-facts.compact .facts dt {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+.product-facts.compact .facts dd {
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.fine {
+  margin: 0;
+  font-size: 0.85rem;
+}
+button.fact-value,
+button.fact-title {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1px dashed color-mix(in srgb, var(--prussian) 28%, var(--border));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  cursor: pointer;
+}
+html.dark button.fact-value,
+html.dark button.fact-title {
+  border-color: color-mix(in srgb, var(--alabaster) 35%, transparent);
+}
+button.fact-value:hover,
+button.fact-title:hover {
+  background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev));
+}
+button.fact-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+dd.is-empty button.fact-value {
+  color: var(--muted);
+  font-weight: 500;
+}
+.facts-wide button.fact-value {
+  font-weight: 500;
+}
+.facts dd.editing {
+  font-weight: 500;
+}
+input.title-input {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+h2.page-title {
+  min-width: 0;
+}
+.fact-error {
+  margin: 0.25rem 0 0;
+  font-size: 0.85rem;
+}
 .sheet {
   position: fixed; inset: 0; background: var(--overlay); z-index: 50;
   display: grid; align-items: end;
