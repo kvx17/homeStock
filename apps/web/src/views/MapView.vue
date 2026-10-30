@@ -61,18 +61,33 @@ async function render() {
       });
     }
   }
-  for (const lot of data.lots) {
-    if (filter.value === 'expiring' && !lot.expiresOn) continue;
-    const name = data.productNames[lot.productId] || lot.productId;
+
+  // Keep all food lots inside one compound "Food & Supplies" section
+  // (not scattered as loose nodes when they have no house container).
+  const foodLots = data.lots.filter(
+    (lot: { expiresOn?: string | null }) =>
+      !(filter.value === 'expiring' && !lot.expiresOn),
+  );
+  if (foodLots.length) {
     elements.push({
       data: {
-        id: `lot:${lot.id}`,
-        label: name,
-        type: 'food',
-        parent: lot.containerId ? `c:${lot.containerId}` : undefined,
-        href: `/food/products/${lot.productId}`,
+        id: 'food-supplies',
+        label: t('app.mapFood'),
+        type: 'food-group',
       },
     });
+    for (const lot of foodLots) {
+      const name = data.productNames[lot.productId] || lot.productId;
+      elements.push({
+        data: {
+          id: `lot:${lot.id}`,
+          label: name,
+          type: 'food',
+          parent: 'food-supplies',
+          href: `/food/products/${lot.productId}`,
+        },
+      });
+    }
   }
 
   const black = token('--black', '#000000');
@@ -140,6 +155,21 @@ async function render() {
         },
       },
       {
+        selector: 'node[type="food-group"]',
+        style: {
+          'background-color': orange,
+          'background-opacity': 0.12,
+          'border-width': 2,
+          'border-color': orange,
+          color: orange,
+          'text-valign': 'top',
+          'text-halign': 'center',
+          'font-size': '13px',
+          'font-weight': 700,
+          padding: '24px',
+        },
+      },
+      {
         selector: ':parent',
         style: {
           'background-opacity': 0.14,
@@ -151,8 +181,19 @@ async function render() {
           color: text,
         },
       },
+      {
+        selector: ':parent[type="food-group"]',
+        style: {
+          'background-color': orange,
+          'background-opacity': 0.12,
+          'border-width': 2,
+          'border-color': orange,
+          color: orange,
+          'font-weight': 700,
+        },
+      },
     ],
-    layout: { name: 'cose-bilkent', idealEdgeLength: 60 } as any,
+    layout: { name: 'cose-bilkent', idealEdgeLength: 60, nestingFactor: 0.9 } as any,
     userZoomingEnabled: true,
     userPanningEnabled: true,
     boxSelectionEnabled: false,
@@ -175,7 +216,7 @@ onBeforeUnmount(() => cy?.destroy());
         {{ t('app.mapFilter') }}
         <select v-model="filter" @change="render">
           <option value="all">{{ t('app.mapFilterAll') }}</option>
-          <option value="food">{{ t('app.food') }}</option>
+          <option value="food">{{ t('app.mapFood') }}</option>
           <option value="expiring">{{ t('app.expiring') }}</option>
         </select>
       </label>
@@ -184,7 +225,7 @@ onBeforeUnmount(() => cy?.destroy());
       <span class="legend-item"><span class="legend-swatch room" />{{ t('app.rooms') }}</span>
       <span class="legend-item"><span class="legend-swatch container" />{{ t('app.containers') }}</span>
       <span class="legend-item"><span class="legend-swatch item" />{{ t('app.items') }}</span>
-      <span class="legend-item"><span class="legend-swatch food" />{{ t('app.food') }}</span>
+      <span class="legend-item"><span class="legend-swatch food" />{{ t('app.mapFood') }}</span>
     </div>
     <div id="cy" ref="el" />
   </div>

@@ -134,6 +134,7 @@
     "torch": "Svetlo",
     "mapFilter": "Filter",
     "mapFilterAll": "Všetko",
+    "mapFood": "Potraviny a zásoby",
     "print": "Tlačiť",
     "printLabelsHint": "Štítky vytvoríte z verejného kódu kontajnera alebo veci. QR kódy otvárajú /s/CODE.",
     "stock": "Zásoby",

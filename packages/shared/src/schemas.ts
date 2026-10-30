@@ -238,6 +238,8 @@ export const updateProductSchema = z
     unit: z.enum(STOCK_UNITS).optional(),
     defaultContainerId: objectIdSchema.optional().nullable(),
     coverMediaId: objectIdSchema.optional().nullable(),
+    /** When true, hide all Open Food Facts / catalog enrichment for this product. */
+    suppressCatalog: z.boolean().optional(),
   })
   .strict();
 

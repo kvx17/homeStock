@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
-import ProductFacts from '../components/ProductFacts.vue';
+import ProductFacts, { type ProductFactPatch } from '../components/ProductFacts.vue';
 
 const route = useRoute();
 const { t } = useI18n();
@@ -17,6 +17,12 @@ const showCatalog = ref(false);
 const busyLot = ref<string | null>(null);
 const adding = ref(false);
 const toast = ref('');
+const editingName = ref(false);
+const nameDraft = ref('');
+const nameError = ref('');
+const nameBusy = ref(false);
+const removingFetched = ref(false);
+const nameInput = ref<HTMLInputElement | null>(null);
 
 async function load() {
   data.value = await api(`/products/${route.params.id}`);
@@ -27,6 +33,90 @@ async function load() {
 }
 onMounted(load);
 watch(() => route.params.id, load);
+
+async function saveFacts(patch: ProductFactPatch) {
+  await api(`/products/${route.params.id}`, {
+    method: 'PATCH',
+    json: patch,
+  });
+  // Reload so catalog visibility stays in sync after clears / suppress.
+  await load();
+}
+
+async function beginNameEdit() {
+  if (nameBusy.value) return;
+  nameDraft.value = data.value?.product?.name || '';
+  nameError.value = '';
+  editingName.value = true;
+  await nextTick();
+  nameInput.value?.focus();
+  nameInput.value?.select();
+}
+
+async function commitName() {
+  if (!editingName.value || nameBusy.value) return;
+  const next = nameDraft.value.trim();
+  if (!next) {
+    nameError.value = t('app.nameRequired');
+    return;
+  }
+  if (next === data.value?.product?.name) {
+    editingName.value = false;
+    nameError.value = '';
+    return;
+  }
+  nameBusy.value = true;
+  try {
+    await saveFacts({ name: next });
+    editingName.value = false;
+    nameError.value = '';
+  } catch (e) {
+    nameError.value = e instanceof Error ? e.message : String(e);
+  } finally {
+    nameBusy.value = false;
+  }
+}
+
+function cancelName() {
+  editingName.value = false;
+  nameError.value = '';
+}
+
+async function removeFetched() {
+  if (removingFetched.value || !data.value) return;
+  if (!window.confirm(t('app.removeFetchedHint'))) return;
+  removingFetched.value = true;
+  try {
+    const product = data.value.product;
+    const catalog = data.value.catalog || {};
+    const patch: Record<string, unknown> = { suppressCatalog: true };
+    // Drop empty fields and values that still match the (possibly wrong) catalog hit.
+    // Keep values the user clearly changed away from the catalog.
+    const pairs: Array<[keyof typeof product, string]> = [
+      ['brand', 'brand'],
+      ['quantityLabel', 'quantityLabel'],
+      ['description', 'description'],
+      ['ingredientsText', 'ingredientsText'],
+    ];
+    for (const [ownKey, catKey] of pairs) {
+      const own = product[ownKey];
+      const cat = catalog[catKey];
+      if (own == null || own === '') {
+        patch[ownKey] = null;
+      } else if (typeof own === 'string' && typeof cat === 'string' && own.trim() === cat.trim()) {
+        patch[ownKey] = null;
+      }
+    }
+    await api(`/products/${route.params.id}`, { method: 'PATCH', json: patch });
+    toast.value = t('app.fetchedRemoved');
+    window.setTimeout(() => {
+      toast.value = '';
+    }, 3000);
+    await load();
+  } finally {
+    removingFetched.value = false;
+  }
+}
 
 async function addStock() {
   if (adding.value) return;
@@ -119,7 +209,23 @@ async function pushQuery() {
         style="width: 72px; height: 72px"
       />
       <div class="flex-1">
-        <h2 class="page-title">{{ data.product.name }}</h2>
+        <template v-if="editingName">
+          <input
+            ref="nameInput"
+            v-model="nameDraft"
+            class="title-input"
+            maxlength="160"
+            :disabled="nameBusy"
+            :aria-label="t('app.name')"
+            @keydown.enter.prevent="commitName"
+            @keydown.esc.prevent="cancelName"
+            @blur="commitName"
+          />
+          <p v-if="nameError" class="error-text fact-error">{{ nameError }}</p>
+        </template>
+        <button v-else type="button" class="fact-title" @click="beginNameEdit">
+          {{ data.product.name }}
+        </button>
       </div>
     </div>
 
@@ -182,10 +288,20 @@ async function pushQuery() {
 
     <section class="card stack">
       <strong>{{ t('app.details') }}</strong>
-      <ProductFacts :product="data.product" :catalog="data.catalog" />
+      <p class="muted fine">{{ t('app.editHint') }}</p>
+      <ProductFacts :product="data.product" :catalog="data.catalog" :save="saveFacts" />
       <p v-if="data.catalog" class="muted fine">
         {{ data.catalog.attribution || t('app.attribution') }}
       </p>
+      <button
+        v-if="data.catalog"
+        type="button"
+        class="danger"
+        :disabled="removingFetched"
+        @click="removeFetched"
+      >
+        {{ removingFetched ? t('app.loading') : t('app.removeFetched') }}
+      </button>
     </section>
 
     <section class="card stack">

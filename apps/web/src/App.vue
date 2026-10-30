@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from './stores/auth';
@@ -7,7 +7,7 @@ import { useAuthStore } from './stores/auth';
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 
 const hideChrome = computed(() =>
   ['login', 'invite', 'scan'].includes(String(route.name)),
@@ -44,8 +44,6 @@ onMounted(() => {
   }
   syncThemeColor();
 });
-
-watch(locale, (l) => localStorage.setItem('hs_locale', String(l)));
 
 async function onHouseholdChange(e: Event) {
   const id = (e.target as HTMLSelectElement).value;

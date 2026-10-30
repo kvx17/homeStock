@@ -102,10 +102,12 @@ export class ProductsService {
     const doc = await this.c().products.findOne({ _id: id, householdId: scope.householdId });
     if (!doc) notFound('Product');
     let catalog = null;
-    if (doc!.catalogProductId) {
-      catalog = await this.c().catalogProducts.findOne({ _id: doc!.catalogProductId });
-    } else if (doc!.barcode) {
-      catalog = await this.c().catalogProducts.findOne({ barcode: doc!.barcode });
+    if (!doc!.suppressCatalog) {
+      if (doc!.catalogProductId) {
+        catalog = await this.c().catalogProducts.findOne({ _id: doc!.catalogProductId });
+      } else if (doc!.barcode) {
+        catalog = await this.c().catalogProducts.findOne({ barcode: doc!.barcode });
+      }
     }
     const offers = await this.c()
       .productOffers.find({ householdId: scope.householdId, productId: id })
@@ -294,6 +296,7 @@ export class ProductsService {
       unit?: StockUnit;
       defaultContainerId?: string | null;
       coverMediaId?: string | null;
+      suppressCatalog?: boolean;
     },
   ) {
     const current = await this.c().products.findOne({ _id: id, householdId: scope.householdId });
@@ -332,6 +335,12 @@ export class ProductsService {
     }
     if (input.coverMediaId !== undefined) {
       set.coverMediaId = input.coverMediaId ? new ObjectId(input.coverMediaId) : null;
+    }
+    if (input.suppressCatalog !== undefined) {
+      set.suppressCatalog = input.suppressCatalog;
+      if (input.suppressCatalog) {
+        set.catalogProductId = null;
+      }
     }
     const name = (set.name as string) ?? current!.name;
     const brand = (input.brand !== undefined ? set.brand : current!.brand) as string | null | undefined;
@@ -393,6 +402,7 @@ export class ProductsService {
       {
         $set: {
           catalogProductId: catalog._id,
+          suppressCatalog: false,
           name: filled.name,
           brand: filled.brand,
           description: filled.description,

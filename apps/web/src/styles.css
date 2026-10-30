@@ -182,91 +182,127 @@ a.card:active,
   height: calc(var(--nav-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  align-items: center;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  justify-items: stretch;
   background: var(--nav-bg);
   border-top: 1px solid color-mix(in srgb, var(--white) 12%, transparent);
   z-index: 30;
+  overflow: visible;
 }
-.bottom-nav a, .bottom-nav button.nav {
-  display: grid;
-  place-items: center;
-  gap: 0.1rem;
-  font-size: 0.68rem;
-  color: var(--nav-muted);
-  background: transparent;
-  border: 0;
+.bottom-nav a,
+.bottom-nav button.nav {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.2rem;
+  width: 100%;
   min-width: 0;
-  height: var(--nav-h);
-  padding: 0.2rem 0.15rem;
-  line-height: 1.1;
+  height: 100%;
+  margin: 0;
+  padding: 0.35rem 0.15rem 0.5rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--nav-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  box-sizing: border-box;
 }
 .bottom-nav .nav-icon {
-  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  font-size: 1.2rem;
   line-height: 1;
 }
 .bottom-nav .nav-label {
+  display: block;
+  height: 1.1em;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.1;
 }
 .bottom-nav a.router-link-active {
   color: var(--nav-active-text);
   font-weight: 700;
 }
-html:not(.dark) .bottom-nav a.router-link-active {
+html:not(.dark) .bottom-nav a.router-link-active:not(.scan-fab) {
   color: var(--accent-text);
   background: var(--accent);
-  border-radius: 999px;
-  margin: 0.35rem 0.15rem;
-  height: calc(var(--nav-h) - 0.7rem);
+  border-radius: 14px;
+  /* Inset keeps the grid cell size unchanged so columns stay equal */
+  box-shadow: inset 0 0 0 0.3rem var(--nav-bg);
 }
-html.dark .bottom-nav a.router-link-active {
+html.dark .bottom-nav a.router-link-active:not(.scan-fab) {
   color: var(--accent);
 }
-.scan-fab {
-  width: 58px !important;
-  height: 58px !important;
-  border-radius: 999px !important;
-  background: var(--accent) !important;
-  color: var(--accent-text) !important;
-  border: 0 !important;
-  margin-top: -22px;
+/* Scan: equal column; label on same baseline; circle absolutely centered above */
+.bottom-nav a.scan-fab {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0.35rem 0.15rem 0.5rem;
+  justify-content: flex-end;
+  gap: 0.2rem;
+  background: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--nav-muted) !important;
+  font-size: 0.68rem !important;
   font-weight: 700;
-  font-size: 0.65rem !important;
-  box-shadow: 0 8px 20px color-mix(in srgb, var(--orange) 40%, transparent);
-  gap: 0 !important;
-  padding: 0.15rem !important;
+  overflow: visible;
 }
-.scan-fab .nav-icon {
+.bottom-nav a.scan-fab .nav-icon {
+  position: absolute;
+  left: 50%;
+  top: -18px;
+  transform: translateX(-50%);
+  width: 52px;
+  height: 52px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
   font-size: 1.35rem;
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--orange) 40%, transparent);
 }
-.scan-fab .nav-label {
-  font-size: 0.62rem;
-  max-width: 3.2rem;
+.bottom-nav a.scan-fab .nav-label {
+  color: var(--nav-muted);
+  font-size: 0.68rem;
+}
+.bottom-nav a.scan-fab.router-link-active .nav-label {
+  color: var(--accent);
+  font-weight: 700;
 }
 html:not(.dark) .bottom-nav a.scan-fab.router-link-active,
 html.dark .bottom-nav a.scan-fab.router-link-active {
-  margin-top: -22px;
-  height: 58px;
-  background: var(--accent) !important;
-  color: var(--accent-text) !important;
+  margin: 0;
+  height: 100%;
+  background: transparent !important;
+  color: var(--nav-muted) !important;
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
   .bottom-nav {
     height: calc(48px + var(--safe-b));
   }
-  .bottom-nav a {
-    height: 48px;
+  .bottom-nav a.scan-fab .nav-icon {
+    width: 40px;
+    height: 40px;
+    top: -10px;
+    font-size: 1.1rem;
   }
-  .scan-fab {
-    width: 48px !important;
-    height: 48px !important;
-    margin-top: -12px;
-  }
-  .scan-fab .nav-label { display: none; }
+  .bottom-nav a.scan-fab .nav-label { display: none; }
   .main {
     padding-bottom: calc(48px + var(--safe-b) + 0.75rem);
   }

@@ -19,6 +19,7 @@ export type ProductFactsSource = {
 };
 
 export type ProductFactPatch = {
+  name?: string;
   brand?: string | null;
   quantityLabel?: string | null;
   barcode?: string | null;
@@ -81,10 +82,19 @@ function text(...values: unknown[]): string {
   return '';
 }
 
-/** null on the product means the user cleared it, so the catalog value stays hidden. */
+/**
+ * Household product values win. `null` means the user cleared the field, so
+ * catalog text stays hidden even when a catalog match exists.
+ */
 function shown(own: unknown, catalogValue: unknown): string {
   if (own === null) return '';
   return text(own, catalogValue);
+}
+
+/** Value stored on the product itself (not catalog fallback) for edit drafts. */
+function ownText(own: unknown): string {
+  if (own === null || own === undefined) return '';
+  return typeof own === 'string' ? own : String(own);
 }
 
 function formatTag(tag: unknown): string {
@@ -144,7 +154,8 @@ const fields = computed<Fact[]>(() => {
       apiKey: 'brand',
       label: t('app.brand'),
       value: brand.value,
-      editValue: brand.value,
+      // Draft starts from owned value; empty means clear → catalog text stays hidden.
+      editValue: ownText(props.product?.brand) || brand.value,
       editable,
       control: 'text',
       maxLength: 200,
@@ -154,7 +165,7 @@ const fields = computed<Fact[]>(() => {
       apiKey: 'quantityLabel',
       label: t('app.size'),
       value: size.value,
-      editValue: size.value,
+      editValue: ownText(props.product?.quantityLabel) || size.value,
       editable,
       control: 'text',
       maxLength: 120,
@@ -164,7 +175,7 @@ const fields = computed<Fact[]>(() => {
       apiKey: 'barcode',
       label: t('app.barcode'),
       value: barcode.value,
-      editValue: barcode.value,
+      editValue: ownText(props.product?.barcode) || barcode.value,
       editable,
       control: 'text',
       maxLength: 32,
@@ -205,7 +216,7 @@ const fields = computed<Fact[]>(() => {
         apiKey: 'description',
         label: t('app.description'),
         value: description.value,
-        editValue: description.value,
+        editValue: ownText(props.product?.description) || description.value,
         wide: true,
         editable,
         control: 'textarea',
@@ -216,7 +227,7 @@ const fields = computed<Fact[]>(() => {
         apiKey: 'ingredientsText',
         label: t('app.ingredients'),
         value: ingredients.value,
-        editValue: ingredients.value,
+        editValue: ownText(props.product?.ingredientsText) || ingredients.value,
         wide: true,
         editable,
         control: 'textarea',
@@ -308,7 +319,13 @@ function patchFor(field: Fact, raw: string): ProductFactPatch | null {
     if (!Number.isFinite(value) || value < 0) return null;
     return { minQuantity: value };
   }
+  if (key === 'name') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    return { name: trimmed };
+  }
   const trimmed = raw.trim();
+  // Empty string → null so the API stores a clear and catalog text stays hidden.
   return { [key]: trimmed ? trimmed : null };
 }
 

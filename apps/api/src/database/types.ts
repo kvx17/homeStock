@@ -171,6 +171,8 @@ export interface CatalogProductDoc {
 
 export interface ProductDoc extends TenantBase {
   catalogProductId?: ObjectId | null;
+  /** User dismissed catalog match; do not show fetched enrichment. */
+  suppressCatalog?: boolean;
   barcode?: string | null;
   name: string;
   brand?: string | null;

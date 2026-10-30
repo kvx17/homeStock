@@ -1,12 +1,12 @@
 import { createI18n } from 'vue-i18n';
 import en from './locales/en.json';
-import sk from './locales/sk.json';
 
-const browser = navigator.language.toLowerCase().startsWith('sk') ? 'sk' : 'en';
+// UI is English-only. Product names and other user/catalog content may still be Slovak.
+localStorage.removeItem('hs_locale');
 
 export const i18n = createI18n({
   legacy: false,
-  locale: localStorage.getItem('hs_locale') || browser,
+  locale: 'en',
   fallbackLocale: 'en',
-  messages: { en, sk },
+  messages: { en },
 });

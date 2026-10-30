@@ -6,7 +6,7 @@ import { useAuthStore } from '../stores/auth';
 import { api } from '../api';
 
 const auth = useAuthStore();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const currentPassword = ref('');
@@ -164,13 +164,6 @@ const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOf
 
     <section class="card stack">
       <strong>{{ t('app.about') }}</strong>
-      <label>
-        {{ t('app.language') }}
-        <select v-model="locale">
-          <option value="en">English</option>
-          <option value="sk">Slovenčina</option>
-        </select>
-      </label>
       <button type="button" @click="toggleDark">{{ darkLabel }}</button>
       <RouterLink v-if="auth.user?.isSuperAdmin" class="card" to="/admin">
         {{ t('app.admin') }}
