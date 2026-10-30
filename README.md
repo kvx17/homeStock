@@ -9,10 +9,30 @@ Multi-household home inventory for food stock, shopping lists, nested containers
 - **Web:** Vue 3 + Vite + Pinia + TanStack Table + Cytoscape
 - **Edge:** Caddy (HTTPS + static) in production
 
+## First-time install
+
+Guided wizard (development or production), with prerequisite checks:
+
+```bash
+./scripts/install.sh
+```
+
+Useful flags:
+
+```bash
+./scripts/install.sh --check          # readiness report only
+./scripts/install.sh --dev            # development path
+./scripts/install.sh --prod           # production path
+./scripts/install.sh --non-interactive  # defaults, no prompts
+```
+
+The installer calls `dev-up.sh` or `setup.sh` under the hood and does not rotate production secrets when `.setup-complete` already exists (resume).
+
 ## Production setup
 
 ```bash
 ./scripts/setup.sh
+# or: ./scripts/install.sh --prod
 ```
 
 The script generates secrets (including a random super-admin password), starts Mongo as a replica set, creates the app DB user, and builds/starts `api` + `caddy`.
@@ -36,7 +56,8 @@ corepack enable && corepack prepare pnpm@9.15.0 --activate
 Then either:
 
 ```bash
-./scripts/dev-up.sh --app   # Mongo (no re-pull if image exists) + install + API/web
+./scripts/install.sh --dev   # guided; or:
+./scripts/dev-up.sh --app    # Mongo (no re-pull if image exists) + install + API/web
 ```
 
 or step by step:
@@ -72,5 +93,5 @@ apps/api          NestJS API
 apps/web          Vue client
 packages/shared   Zod schemas + barcode/search helpers
 docker/           API, Caddy, Mongo helpers
-scripts/          setup.sh, backup.sh, dev-up.sh
+scripts/          install.sh, setup.sh, backup.sh, dev-up.sh
 ```

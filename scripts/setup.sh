@@ -26,23 +26,44 @@ fi
 
 echo "=== HomeStock setup ==="
 echo
-read -r -p "LAN hostname [homestock.home]: " HOMESTOCK_HOST
-HOMESTOCK_HOST="${HOMESTOCK_HOST:-homestock.home}"
-read -r -p "Timezone [Europe/Bratislava]: " TZ_NAME
-TZ_NAME="${TZ_NAME:-Europe/Bratislava}"
-read -r -p "First household name [Home]: " FIRST_HOUSEHOLD_NAME
-FIRST_HOUSEHOLD_NAME="${FIRST_HOUSEHOLD_NAME:-Home}"
-read -r -p "First household admin email (optional): " FIRST_HOUSEHOLD_ADMIN_EMAIL
-read -r -p "Super-admin email [admin@homestock.local]: " SUPERADMIN_EMAIL
-SUPERADMIN_EMAIL="${SUPERADMIN_EMAIL:-admin@homestock.local}"
 
-echo
-echo "TLS mode:"
-echo "  1) LAN hostname + Caddy internal CA (recommended)"
-echo "  2) Existing reverse proxy (bind localhost only later)"
-echo "  3) Tailscale (document only; same as 1 for containers)"
-read -r -p "Choice [1]: " TLS_MODE
-TLS_MODE="${TLS_MODE:-1}"
+# When HOMESTOCK_NONINTERACTIVE=1 (or vars already exported by install.sh),
+# skip prompts and use defaults / pre-set values.
+_hs_prompt() {
+  # $1=var name  $2=prompt  $3=default (optional)
+  local __var="$1" __prompt="$2" __default="${3:-}" __val=""
+  if [[ "${HOMESTOCK_NONINTERACTIVE:-}" == "1" ]]; then
+    # Prefer already-exported value, else default.
+    __val="${!__var:-$__default}"
+    printf -v "$__var" '%s' "$__val"
+    return 0
+  fi
+  if [[ -n "$__default" ]]; then
+    read -r -p "${__prompt} [${__default}]: " __val
+    printf -v "$__var" '%s' "${__val:-$__default}"
+  else
+    read -r -p "${__prompt}: " __val
+    printf -v "$__var" '%s' "$__val"
+  fi
+}
+
+_hs_prompt HOMESTOCK_HOST "LAN hostname" "homestock.home"
+_hs_prompt TZ_NAME "Timezone" "Europe/Bratislava"
+_hs_prompt FIRST_HOUSEHOLD_NAME "First household name" "Home"
+_hs_prompt FIRST_HOUSEHOLD_ADMIN_EMAIL "First household admin email (optional)" ""
+_hs_prompt SUPERADMIN_EMAIL "Super-admin email" "admin@homestock.local"
+
+if [[ "${HOMESTOCK_NONINTERACTIVE:-}" == "1" ]]; then
+  TLS_MODE="${TLS_MODE:-1}"
+else
+  echo
+  echo "TLS mode:"
+  echo "  1) LAN hostname + Caddy internal CA (recommended)"
+  echo "  2) Existing reverse proxy (bind localhost only later)"
+  echo "  3) Tailscale (document only; same as 1 for containers)"
+  read -r -p "Choice [1]: " TLS_MODE
+  TLS_MODE="${TLS_MODE:-1}"
+fi
 
 mkdir -p secrets docker/mongo
 chmod 700 secrets
