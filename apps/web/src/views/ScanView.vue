@@ -97,9 +97,11 @@ async function addStock() {
 
 function submitManual() {
   const v = manualBarcode.value.trim();
-  if (!v) return;
-  manualBarcode.value = '';
-  void onCode(v);
+  if (!v || lookingUp.value) return;
+  // Keep the typed value visible until lookup finishes; clear after sheet opens.
+  void onCode(v).finally(() => {
+    if (sheet.value) manualBarcode.value = '';
+  });
 }
 
 async function beginCamera() {
@@ -172,9 +174,17 @@ onMounted(() => {
             autocorrect="off"
             spellcheck="false"
             :placeholder="t('app.scanWedgeHint')"
+            :disabled="lookingUp"
             @keydown.enter.prevent="submitManual"
           />
-          <button class="primary" type="button" @click="submitManual">{{ t('app.add') }}</button>
+          <button
+            class="primary"
+            type="button"
+            :disabled="lookingUp || !manualBarcode.trim()"
+            @click="submitManual"
+          >
+            {{ lookingUp ? t('app.searching') : t('app.lookup') }}
+          </button>
         </div>
       </label>
     </div>

@@ -10,7 +10,14 @@ export async function bootstrapDatabase(): Promise<void> {
   const db = getDb();
   const c = cols(db);
 
-  const userIndexes = await c.users.indexes();
+  // Fresh DBs have no users collection yet — listIndexes throws NamespaceNotFound (26).
+  let userIndexes: Awaited<ReturnType<typeof c.users.indexes>> = [];
+  try {
+    userIndexes = await c.users.indexes();
+  } catch (err) {
+    const code = (err as { code?: number }).code;
+    if (code !== 26) throw err;
+  }
   const emailIndex = userIndexes.find((index) => index.name === 'email_1');
   if (emailIndex && !emailIndex.partialFilterExpression) {
     await c.users.dropIndex('email_1');

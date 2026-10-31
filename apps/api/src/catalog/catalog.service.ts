@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { normalizeBarcode } from '@homestock/shared';
+import { coerceBarcode, normalizeBarcode } from '@homestock/shared';
 import { env } from '../config/env';
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
@@ -137,7 +137,7 @@ export class CatalogService {
     forceRefresh = false,
     titleQuery?: string,
   ): Promise<CatalogProductDoc | null> {
-    const barcode = normalizeBarcode(barcodeRaw);
+    const barcode = normalizeBarcode(barcodeRaw) ?? coerceBarcode(barcodeRaw);
     if (!barcode) return null;
 
     const cached = await this.c().catalogProducts.findOne({ barcode });

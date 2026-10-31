@@ -159,6 +159,7 @@ async function moveHere() {
         {{ t('app.createItem') }}
       </button>
       <button type="button" @click="showMove = true">{{ t('app.move') }}</button>
+      <RouterLink :to="`/labels?code=${container.publicCode}`">{{ t('app.printLabels') }}</RouterLink>
     </div>
 
     <section class="card stack">

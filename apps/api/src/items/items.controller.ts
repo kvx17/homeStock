@@ -65,9 +65,12 @@ export class ItemsController {
 
   @Get('items')
   @Auth()
-  async list(@Req() req: AuthedRequest, @Query('containerId') containerId: string) {
+  async list(@Req() req: AuthedRequest, @Query('containerId') containerId?: string) {
     return serialize(
-      await this.items.listItems(scope(req), toObjectId(containerId, 'containerId')),
+      await this.items.listItems(
+        scope(req),
+        containerId ? toObjectId(containerId, 'containerId') : undefined,
+      ),
     );
   }
 

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { RouterLink, RouterView, useRoute } from 'vue-router';
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '../api';
 import FoodSwipeRow, { type FoodProductRow } from '../components/FoodSwipeRow.vue';
+import ProductFacts from '../components/ProductFacts.vue';
 
 type ShoppingRow = {
   id: string;
@@ -16,8 +17,18 @@ type ShoppingRow = {
   rooms?: string[];
 };
 
+type CatalogHit = {
+  barcode: string;
+  name: string;
+  brand?: string;
+  quantityLabel?: string;
+  imageUrl?: string;
+  attribution?: string;
+};
+
 const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const products = ref<FoodProductRow[]>([]);
 const shopping = ref<ShoppingRow[]>([]);
 const markets = ref<any[]>([]);
@@ -25,6 +36,10 @@ const showMarket = ref(false);
 const marketName = ref('');
 const productName = ref('');
 const showProduct = ref(false);
+const catalogHits = ref<CatalogHit[]>([]);
+const catalogSearching = ref(false);
+const savingProduct = ref(false);
+const createError = ref('');
 const listMode = ref<'stock' | 'toBuy'>('stock');
 const busyId = ref<string | null>(null);
 const toast = ref<{ message: string; undo?: () => Promise<void> } | null>(null);
@@ -124,20 +139,100 @@ async function createMarket() {
   await load();
 }
 
-async function createProduct() {
-  await api('/products', { method: 'POST', json: { name: productName.value } });
+function openCreateProduct() {
   productName.value = '';
+  catalogHits.value = [];
+  createError.value = '';
+  showProduct.value = true;
+}
+
+function closeCreateProduct() {
   showProduct.value = false;
-  await load();
+  catalogHits.value = [];
+  createError.value = '';
+  catalogSearching.value = false;
+  savingProduct.value = false;
+}
+
+/** Search external catalogs by name, then let the user pick a hit or save as-is. */
+async function searchProductApis() {
+  const name = productName.value.trim();
+  if (!name || catalogSearching.value) return;
+  catalogSearching.value = true;
+  createError.value = '';
+  catalogHits.value = [];
+  try {
+    const result = await api<{ catalog?: CatalogHit[] }>(
+      `/search?q=${encodeURIComponent(name)}`,
+    );
+    catalogHits.value = result.catalog ?? [];
+    if (!catalogHits.value.length) {
+      // No UI hits — still let the API try enrich-on-create.
+      await saveProduct({ enrichFromCatalog: true });
+    }
+  } catch (e) {
+    createError.value = String(e);
+  } finally {
+    catalogSearching.value = false;
+  }
+}
+
+async function saveProductAsIs() {
+  await saveProduct({ enrichFromCatalog: false });
+}
+
+async function saveProduct(opts: { enrichFromCatalog: boolean }) {
+  if (savingProduct.value) return;
+  savingProduct.value = true;
+  createError.value = '';
+  try {
+    const product = await api<{ id: string }>('/products', {
+      method: 'POST',
+      json: {
+        name: productName.value.trim(),
+        enrichFromCatalog: opts.enrichFromCatalog,
+      },
+    });
+    closeCreateProduct();
+    await load();
+    await router.push(`/food/products/${product.id}`);
+  } catch (e) {
+    createError.value = String(e);
+  } finally {
+    savingProduct.value = false;
+  }
+}
+
+async function saveFromCatalog(hit: CatalogHit) {
+  if (savingProduct.value) return;
+  savingProduct.value = true;
+  createError.value = '';
+  try {
+    const product = await api<{ id: string }>('/products', {
+      method: 'POST',
+      json: {
+        name: hit.name,
+        barcode: hit.barcode,
+        brand: hit.brand,
+      },
+    });
+    closeCreateProduct();
+    await load();
+    await router.push(`/food/products/${product.id}`);
+  } catch (e) {
+    createError.value = String(e);
+  } finally {
+    savingProduct.value = false;
+  }
 }
 </script>
 
 <template>
   <div class="split-pane" :class="{ 'has-child': hasChild }">
     <div class="pane-list stack">
-      <div class="row">
+      <div class="pane-toolbar">
         <h2 class="page-title page-heading-hidden">{{ t('app.food') }}</h2>
-        <button class="primary" type="button" @click="showProduct = true">
+        <button class="primary" type="button" @click="openCreateProduct">
           {{ t('app.createProduct') }}
         </button>
         <button type="button" @click="showMarket = true">{{ t('app.createMarket') }}</button>
@@ -228,13 +323,59 @@ async function createProduct() {
       <RouterView />
     </div>
 
-    <div v-if="showProduct" class="sheet" @click.self="showProduct = false">
-      <form class="panel stack" @submit.prevent="createProduct">
+    <div v-if="showProduct" class="sheet" @click.self="closeCreateProduct">
+      <form class="panel stack" @submit.prevent="searchProductApis">
         <h3>{{ t('app.createProduct') }}</h3>
-        <label>{{ t('app.name') }}<input v-model="productName" required /></label>
+        <label>{{ t('app.name') }}<input v-model="productName" required :disabled="savingProduct" /></label>
+        <p v-if="createError" class="error-text">{{ createError }}</p>
+        <p v-if="catalogSearching" class="muted">{{ t('app.searching') }}</p>
+
+        <div v-if="catalogHits.length" class="stack">
+          <strong>{{ t('app.openFoodFacts') }}</strong>
+          <div class="product-hit-list">
+            <div v-for="hit in catalogHits" :key="hit.barcode" class="product-hit row">
+              <img
+                v-if="hit.imageUrl"
+                class="thumb"
+                :src="hit.imageUrl"
+                alt=""
+                width="40"
+                height="40"
+              />
+              <div class="flex-1">
+                <div class="product-name">{{ hit.name }}</div>
+                <ProductFacts :catalog="hit" variant="compact" />
+              </div>
+              <button
+                class="primary"
+                type="button"
+                :disabled="savingProduct"
+                @click="saveFromCatalog(hit)"
+              >
+                {{ t('app.add') }}
+              </button>
+            </div>
+          </div>
+          <p class="muted" style="margin: 0; font-size: 0.85em">{{ t('app.attribution') }}</p>
+        </div>
+
         <div class="sheet-actions">
-          <button class="primary" type="submit">{{ t('app.save') }}</button>
-          <button type="button" @click="showProduct = false">{{ t('app.cancel') }}</button>
+          <button
+            class="primary"
+            type="submit"
+            :disabled="catalogSearching || savingProduct || !productName.trim()"
+          >
+            {{ catalogSearching ? t('app.searching') : t('app.save') }}
+          </button>
+          <button
+            v-if="catalogHits.length"
+            type="button"
+            :disabled="savingProduct"
+            @click="saveProductAsIs"
+          >
+            {{ t('app.saveWithoutMatch') }}
+          </button>
+          <button type="button" @click="closeCreateProduct">{{ t('app.cancel') }}</button>
         </div>
       </form>
     </div>

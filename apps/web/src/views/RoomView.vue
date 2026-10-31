@@ -44,9 +44,9 @@ function kindLabel(k: string) {
 </script>
 
 <template>
-  <div class="stack">
+  <div class="stack room-detail">
     <RouterLink class="handheld-only" to="/house">← {{ t('app.rooms') }}</RouterLink>
-    <div class="row">
+    <div class="pane-toolbar">
       <h2 class="page-title">{{ room?.name || t('app.containers') }}</h2>
       <button class="primary" type="button" @click="showCreate = true">
         {{ t('app.createContainer') }}

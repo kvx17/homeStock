@@ -15,6 +15,20 @@ export function normalizeBarcode(raw: string): string | null {
   return null;
 }
 
+/**
+ * Digits-only barcode for remote catalog lookup.
+ * Skips checksum so typed codes still query APIs when the check digit is wrong/missing.
+ */
+export function coerceBarcode(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const digits = raw.replace(/[\s-]/g, '').replace(/[^0-9]/g, '');
+  if (!digits) return null;
+  let code = digits;
+  if (code.length === 12) code = `0${code}`;
+  if (code.length >= 8 && code.length <= 14) return code;
+  return null;
+}
+
 export function isValidEanChecksum(code: string): boolean {
   if (!/^\d+$/.test(code) || (code.length !== 8 && code.length !== 13)) {
     return false;

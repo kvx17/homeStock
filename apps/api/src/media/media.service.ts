@@ -267,4 +267,49 @@ export class MediaService {
       );
     }
   }
+
+  /**
+   * Re-use an existing catalog image file as a product/item cover (same storageKey).
+   * Returns the new media id, or null if the key is unknown.
+   */
+  async attachStorageKeyAsCover(
+    scope: HouseholdScope,
+    ownerType: 'product' | 'item',
+    ownerId: ObjectId,
+    storageKey: string,
+  ): Promise<ObjectId | null> {
+    if (!/^[a-f0-9]+$/i.test(storageKey)) return null;
+    const source = await this.c().media.findOne({ storageKey });
+    if (!source) return null;
+
+    const existingCover = await this.c().media.findOne({
+      householdId: scope.householdId,
+      ownerType,
+      ownerId,
+      isCover: true,
+    });
+    if (existingCover) return existingCover._id;
+
+    const now = new Date();
+    const mediaId = new ObjectId();
+    await this.c().media.insertOne({
+      _id: mediaId,
+      householdId: scope.householdId,
+      schemaVersion: SCHEMA_VERSION,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: scope.userId,
+      ownerType,
+      ownerId,
+      storageKey: source.storageKey,
+      mimeType: source.mimeType,
+      width: source.width,
+      height: source.height,
+      bytes: source.bytes,
+      sha256: source.sha256,
+      isCover: true,
+    });
+    await this.setOwnerCover(scope, ownerType, ownerId.toHexString(), mediaId);
+    return mediaId;
+  }
 }

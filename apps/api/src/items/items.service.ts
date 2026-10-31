@@ -70,11 +70,10 @@ export class ItemsService {
     return { ok: true };
   }
 
-  async listItems(scope: HouseholdScope, containerId: ObjectId) {
-    return this.c()
-      .items.find({ householdId: scope.householdId, containerId })
-      .sort({ name: 1 })
-      .toArray();
+  async listItems(scope: HouseholdScope, containerId?: ObjectId) {
+    const filter: Record<string, unknown> = { householdId: scope.householdId };
+    if (containerId) filter.containerId = containerId;
+    return this.c().items.find(filter).sort({ name: 1 }).toArray();
   }
 
   async getItem(scope: HouseholdScope, id: ObjectId) {

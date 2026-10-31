@@ -223,6 +223,8 @@ export const createProductSchema = z
     minQuantity: z.number().nonnegative().default(0),
     unit: z.enum(STOCK_UNITS).default('piece'),
     defaultContainerId: objectIdSchema.optional(),
+    /** When false, skip Open Food Facts name search on create. Default true. */
+    enrichFromCatalog: z.boolean().optional(),
   })
   .strict();
 

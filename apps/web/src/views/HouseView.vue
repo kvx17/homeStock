@@ -14,6 +14,11 @@ const hasChild = computed(() =>
   ['room', 'container', 'item'].includes(String(route.name)),
 );
 
+const activeRoomId = computed(() => {
+  const id = route.params.roomId;
+  return typeof id === 'string' ? id : '';
+});
+
 async function load() {
   rooms.value = await api('/rooms');
 }
@@ -30,23 +35,28 @@ async function createRoom() {
 <template>
   <div class="split-pane" :class="{ 'has-child': hasChild }">
     <div class="pane-list stack">
-      <div class="row">
+      <div class="pane-toolbar">
         <h2 class="page-title page-heading-hidden">{{ t('app.house') }}</h2>
         <button class="primary" type="button" @click="showCreate = true">
           {{ t('app.createRoom') }}
         </button>
-        <RouterLink to="/map">{{ t('app.map') }}</RouterLink>
-        <RouterLink to="/labels">{{ t('app.printLabels') }}</RouterLink>
+        <div class="pane-toolbar-links">
+          <RouterLink to="/map">{{ t('app.map') }}</RouterLink>
+          <RouterLink to="/labels">{{ t('app.printLabels') }}</RouterLink>
+        </div>
       </div>
-      <RouterLink
-        v-for="r in rooms"
-        :key="r.id"
-        class="card"
-        :to="`/house/rooms/${r.id}`"
-      >
-        {{ r.name }}
-      </RouterLink>
-      <div v-if="!rooms.length" class="muted">{{ t('app.empty') }}</div>
+      <nav class="room-list stack" :aria-label="t('app.rooms')">
+        <RouterLink
+          v-for="r in rooms"
+          :key="r.id"
+          class="card room-link"
+          :class="{ 'is-active': activeRoomId === r.id }"
+          :to="`/house/rooms/${r.id}`"
+        >
+          {{ r.name }}
+        </RouterLink>
+        <div v-if="!rooms.length" class="muted">{{ t('app.empty') }}</div>
+      </nav>
     </div>
 
     <div class="pane-detail">

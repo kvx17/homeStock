@@ -53,7 +53,7 @@ async function onHouseholdChange(e: Event) {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'chrome-hidden': hideChrome }">
     <aside v-if="auth.user && !hideChrome" class="sidebar">
       <strong>{{ t('app.appName') }}</strong>
       <RouterLink

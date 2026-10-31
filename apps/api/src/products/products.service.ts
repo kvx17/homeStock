@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { SCHEMA_VERSION, buildSearchText, normalizeBarcode } from '@homestock/shared';
+import { SCHEMA_VERSION, buildSearchText, coerceBarcode, normalizeBarcode } from '@homestock/shared';
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
 import { conflict, notFound } from '../common/errors';
@@ -11,10 +11,14 @@ import type {
   StockUnit,
 } from '../database/types';
 import { CatalogService } from '../catalog/catalog.service';
+import { MediaService } from '../media/media.service';
 
 @Injectable()
 export class ProductsService {
-  constructor(@Inject(CatalogService) private readonly catalog: CatalogService) {}
+  constructor(
+    @Inject(CatalogService) private readonly catalog: CatalogService,
+    @Inject(MediaService) private readonly media: MediaService,
+  ) {}
 
   private c() {
     return cols(getDb());
@@ -203,7 +207,8 @@ export class ProductsService {
     refresh = false,
     titleQuery?: string,
   ) {
-    const barcode = normalizeBarcode(barcodeRaw ?? '');
+    // Prefer checksum-valid codes; still query APIs for typed digits that fail checksum.
+    const barcode = normalizeBarcode(barcodeRaw ?? '') ?? coerceBarcode(barcodeRaw ?? '');
     if (!barcode) return { barcode: null, product: null, catalog: null };
 
     const product = await this.c().products.findOne({
@@ -224,9 +229,14 @@ export class ProductsService {
       minQuantity?: number;
       unit?: StockUnit;
       defaultContainerId?: string;
+      /** When true (default), name-only creates search Open Food Facts and enrich. */
+      enrichFromCatalog?: boolean;
     },
   ) {
-    const barcode = input.barcode ? normalizeBarcode(input.barcode) : null;
+    let barcode = input.barcode ? normalizeBarcode(input.barcode) : null;
+    if (input.barcode && !barcode) {
+      barcode = coerceBarcode(input.barcode);
+    }
     if (input.barcode && !barcode) conflict('Invalid barcode');
     if (barcode) {
       const existing = await this.c().products.findOne({
@@ -239,6 +249,19 @@ export class ProductsService {
     let catalog: CatalogProductDoc | null = null;
     if (barcode) {
       catalog = await this.catalog.lookup(barcode, false, input.name);
+    } else if (input.enrichFromCatalog !== false && input.name.trim()) {
+      const hits = await this.catalog.searchFood(input.name.trim(), 8);
+      const hit = hits[0];
+      if (hit?.barcode) {
+        const existing = await this.c().products.findOne({
+          householdId: scope.householdId,
+          barcode: hit.barcode,
+        });
+        if (!existing) {
+          barcode = hit.barcode;
+          catalog = await this.catalog.lookup(hit.barcode, false, input.name);
+        }
+      }
     }
 
     const filled = this.mergeProductFields(
@@ -279,6 +302,15 @@ export class ProductsService {
       ),
     };
     await this.c().products.insertOne(doc);
+    if (catalog?.imageStorageKey) {
+      const coverId = await this.media.attachStorageKeyAsCover(
+        scope,
+        'product',
+        doc._id,
+        catalog.imageStorageKey,
+      );
+      if (coverId) doc.coverMediaId = coverId;
+    }
     return doc;
   }
 
@@ -397,26 +429,36 @@ export class ProductsService {
     );
 
     const now = new Date();
+    const set: Record<string, unknown> = {
+      catalogProductId: catalog._id,
+      suppressCatalog: false,
+      name: filled.name,
+      brand: filled.brand,
+      description: filled.description,
+      ingredientsText: filled.ingredientsText,
+      quantityLabel: filled.quantityLabel,
+      searchText: buildSearchText(
+        filled.name,
+        filled.brand,
+        product!.barcode ?? undefined,
+        filled.description,
+      ),
+      updatedAt: now,
+    };
+
+    if (!product!.coverMediaId && catalog.imageStorageKey) {
+      const coverId = await this.media.attachStorageKeyAsCover(
+        scope,
+        'product',
+        id,
+        catalog.imageStorageKey,
+      );
+      if (coverId) set.coverMediaId = coverId;
+    }
+
     const updated = await this.c().products.findOneAndUpdate(
       { _id: id, householdId: scope.householdId },
-      {
-        $set: {
-          catalogProductId: catalog._id,
-          suppressCatalog: false,
-          name: filled.name,
-          brand: filled.brand,
-          description: filled.description,
-          ingredientsText: filled.ingredientsText,
-          quantityLabel: filled.quantityLabel,
-          searchText: buildSearchText(
-            filled.name,
-            filled.brand,
-            product!.barcode ?? undefined,
-            filled.description,
-          ),
-          updatedAt: now,
-        },
-      },
+      { $set: set },
       { returnDocument: 'after' },
     );
 

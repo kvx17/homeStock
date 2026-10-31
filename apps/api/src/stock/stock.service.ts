@@ -1,12 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { SCHEMA_VERSION, buildSearchText, normalizeBarcode } from '@homestock/shared';
+import { SCHEMA_VERSION, buildSearchText, coerceBarcode, normalizeBarcode } from '@homestock/shared';
 import { cols } from '../database/collections';
 import { getClient, getDb } from '../database/mongo';
 import { conflict, notFound } from '../common/errors';
 import type { HouseholdScope, StockUnit } from '../database/types';
 import { CatalogService } from '../catalog/catalog.service';
 import { ProductsService } from '../products/products.service';
+import { MediaService } from '../media/media.service';
 
 function toBase(quantity: number, unit: StockUnit): number {
   if (unit === 'kg') return quantity * 1000;
@@ -19,6 +20,7 @@ export class StockService {
   constructor(
     @Inject(CatalogService) private readonly catalog: CatalogService,
     @Inject(ProductsService) private readonly products: ProductsService,
+    @Inject(MediaService) private readonly media: MediaService,
   ) {}
 
   private c() {
@@ -47,6 +49,10 @@ export class StockService {
 
     try {
       let result: unknown;
+      // Object box so TS tracks mutation inside the transaction callback.
+      const pendingCover: {
+        value: { productId: ObjectId; storageKey: string } | null;
+      } = { value: null };
       await session.withTransaction(async () => {
         let productId: ObjectId;
 
@@ -58,7 +64,9 @@ export class StockService {
           if (!p) notFound('Product');
           productId = p!._id;
         } else {
-          const barcode = input.barcode ? normalizeBarcode(input.barcode) : null;
+          const barcode = input.barcode
+            ? normalizeBarcode(input.barcode) ?? coerceBarcode(input.barcode)
+            : null;
           if (input.barcode && !barcode) conflict('Invalid barcode');
           let existing = barcode
             ? await this.c().products.findOne(
@@ -73,10 +81,12 @@ export class StockService {
             let ingredientsText: string | undefined;
             let quantityLabel: string | undefined;
             let catalogProductId: ObjectId | null = null;
+            let catalogImageKey: string | undefined;
             if (barcode) {
               const catalog = await this.catalog.lookup(barcode, false, name);
               if (catalog) {
                 catalogProductId = catalog._id;
+                catalogImageKey = catalog.imageStorageKey;
                 const nameIsBarcode =
                   !!name &&
                   name.replace(/\D/g, '') === barcode.replace(/\D/g, '');
@@ -120,6 +130,9 @@ export class StockService {
               },
               { session },
             );
+            if (catalogImageKey) {
+              pendingCover.value = { productId, storageKey: catalogImageKey };
+            }
           } else {
             productId = existing._id;
           }
@@ -210,6 +223,14 @@ export class StockService {
 
         result = { productId: productId.toHexString(), lot };
       });
+      if (pendingCover.value) {
+        await this.media.attachStorageKeyAsCover(
+          scope,
+          'product',
+          pendingCover.value.productId,
+          pendingCover.value.storageKey,
+        );
+      }
       return result;
     } finally {
       await session.endSession();
