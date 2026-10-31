@@ -83,12 +83,23 @@ export const createHouseholdSchema = z
   .object({
     name: z.string().min(1).max(80),
     timezone: z.string().default('Europe/Bratislava'),
-    locale: z.enum(['sk', 'en']).default('sk'),
-    adminLogin: accountIdentitySchema.optional(),
+    locale: z.enum(['sk', 'en']).default('en'),
+    adminLogin: accountIdentitySchema,
     adminDisplayName: z.string().min(1).max(80).optional(),
     adminPassword: passwordSchema.optional(),
   })
   .strict();
+
+export const updateHouseholdSchema = z
+  .object({
+    name: z.string().min(1).max(80).optional(),
+    timezone: z.string().min(1).max(80).optional(),
+    locale: z.enum(['sk', 'en']).optional(),
+  })
+  .strict()
+  .refine((d) => d.name !== undefined || d.timezone !== undefined || d.locale !== undefined, {
+    message: 'At least one field required',
+  });
 
 export const inviteCreateSchema = z
   .object({
@@ -105,17 +116,22 @@ export const inviteRedeemSchema = z
   })
   .strict();
 
-/** Household admin creates a user directly (no invite link). */
+/** Household admin creates a user directly (no invite link). Password required only for new accounts. */
 export const createMemberSchema = z
   .object({
     login: accountIdentitySchema,
-    displayName: z.string().min(1).max(80),
-    password: passwordSchema,
+    displayName: z.string().min(1).max(80).optional(),
+    password: passwordSchema.optional(),
     role: z.enum(MEMBERSHIP_ROLES).default('member'),
     mustChangePassword: z.boolean().default(true),
   })
   .strict();
 
+export const updateMemberSchema = z
+  .object({
+    role: z.enum(MEMBERSHIP_ROLES),
+  })
+  .strict();
 
 export const switchHouseholdSchema = z
   .object({
@@ -259,7 +275,8 @@ export const stockAddSchema = z
     barcode: z.string().max(32).optional(),
     name: z.string().min(1).max(160).optional(),
     quantity: z.number().positive().default(1),
-    unit: z.enum(STOCK_UNITS).default('piece'),
+    /** Omit to use the product's unit (or piece for brand-new products). */
+    unit: z.enum(STOCK_UNITS).optional(),
     containerId: objectIdSchema.optional(),
     expiresOn: dateOnlySchema.optional(),
     openedOn: dateOnlySchema.optional(),
@@ -329,7 +346,9 @@ export const setCoverSchema = z
 
 export type LoginInput = z.infer<typeof loginSchema>;
 export type CreateHouseholdInput = z.infer<typeof createHouseholdSchema>;
+export type UpdateHouseholdInput = z.infer<typeof updateHouseholdSchema>;
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type InviteCreateInput = z.infer<typeof inviteCreateSchema>;
 export type CreateContainerInput = z.infer<typeof createContainerSchema>;
 export type CreateItemInput = z.infer<typeof createItemSchema>;

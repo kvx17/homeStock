@@ -4,9 +4,20 @@ import { useI18n } from 'vue-i18n';
 import { RouterLink } from 'vue-router';
 import { api } from '../api';
 
+type LotAlert = {
+  id: string;
+  productId: string;
+  productName?: string | null;
+  expiresOn?: string;
+  quantity: number;
+  roomName?: string | null;
+  containerName?: string | null;
+};
+
 const { t } = useI18n();
 const inbox = ref<{
-  expiring: { id: string; productId: string; productName?: string | null; expiresOn?: string; quantity: number }[];
+  expired: LotAlert[];
+  expiring: LotAlert[];
   lowStock: { id: string; name: string }[];
   today: string;
 } | null>(null);
@@ -30,8 +41,8 @@ async function addShortages() {
   if (busy.value) return;
   busy.value = true;
   try {
-    await api('/shopping/add-shortages', { method: 'POST' });
-    toast.value = t('app.shortagesAdded');
+    const res = await api<{ created: number }>('/shopping/add-shortages', { method: 'POST' });
+    toast.value = t('app.shortagesAddedCount', { count: res.created ?? 0 });
     window.setTimeout(() => {
       toast.value = '';
     }, 3000);
@@ -40,6 +51,10 @@ async function addShortages() {
   } finally {
     busy.value = false;
   }
+}
+
+function placeLabel(lot: LotAlert) {
+  return [lot.roomName, lot.containerName].filter(Boolean).join(' · ');
 }
 </script>
 
@@ -52,6 +67,31 @@ async function addShortages() {
       <button type="button" class="primary" @click="load">{{ t('app.loading') }}</button>
     </div>
     <template v-else-if="inbox">
+      <section class="card stack">
+        <div class="row">
+          <strong>{{ t('app.expired') }}</strong>
+          <span class="badge">{{ inbox.expired?.length ?? 0 }}</span>
+        </div>
+        <div v-if="!(inbox.expired?.length)" class="muted">{{ t('app.empty') }}</div>
+        <RouterLink
+          v-for="lot in inbox.expired || []"
+          :key="lot.id"
+          class="row card product-card"
+          :to="`/food/products/${lot.productId}`"
+          style="padding: 0.75rem"
+        >
+          <div class="flex-1">
+            <div class="product-name">
+              {{ lot.productName || t('app.unknownProduct') }}
+            </div>
+            <div class="product-meta">
+              <span v-if="lot.expiresOn" class="badge">{{ lot.expiresOn }}</span>
+              <span>× {{ lot.quantity }}</span>
+              <span v-if="placeLabel(lot)">{{ placeLabel(lot) }}</span>
+            </div>
+          </div>
+        </RouterLink>
+      </section>
       <section class="card stack">
         <div class="row">
           <strong>{{ t('app.expiring') }}</strong>
@@ -72,6 +112,7 @@ async function addShortages() {
             <div class="product-meta">
               <span v-if="lot.expiresOn" class="badge">{{ lot.expiresOn }}</span>
               <span>× {{ lot.quantity }}</span>
+              <span v-if="placeLabel(lot)">{{ placeLabel(lot) }}</span>
             </div>
           </div>
         </RouterLink>

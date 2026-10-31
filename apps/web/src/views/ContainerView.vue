@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { MAX_CONTAINER_DEPTH } from '@homestock/shared';
 import {
   FlexRender,
   createColumnHelper,
@@ -10,10 +11,13 @@ import {
   getSortedRowModel,
   useVueTable,
 } from '@tanstack/vue-table';
-import { api, mediaUrl } from '../api';
+import { ApiError, api, mediaUrl } from '../api';
+import { useAuthStore } from '../stores/auth';
+import { useAutofocusOn } from '../composables/useAutofocusOn';
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 const { t } = useI18n();
 const container = ref<any>(null);
 const breadcrumb = ref<any>(null);
@@ -22,13 +26,28 @@ const fields = ref<any[]>([]);
 const children = ref<any[]>([]);
 const itemName = ref('');
 const childName = ref('');
+const childKind = ref('box');
 const globalFilter = ref('');
 const moveTarget = ref('');
+const moveError = ref('');
 const rooms = ref<any[]>([]);
 const allContainers = ref<any[]>([]);
 const showAddChild = ref(false);
 const showAddItem = ref(false);
 const showMove = ref(false);
+const showEdit = ref(false);
+const editName = ref('');
+const editKind = ref('box');
+const err = ref('');
+const addChildInput = useAutofocusOn(showAddChild);
+const addItemInput = useAutofocusOn(showAddItem);
+const editInput = useAutofocusOn(showEdit);
+
+const kinds = ['wardrobe', 'drawer', 'box', 'shelf', 'compartment', 'pantry', 'other'] as const;
+
+const isAdmin = computed(
+  () => auth.user?.isSuperAdmin === true || auth.activeHousehold?.role === 'admin',
+);
 
 function kindLabel(k: string) {
   const key = `app.kinds.${k}`;
@@ -45,6 +64,50 @@ function backTo() {
   return '/house';
 }
 
+function containerPath(c: any): string {
+  const byId = new Map(allContainers.value.map((x) => [x.id, x]));
+  const roomById = new Map(rooms.value.map((r) => [r.id, r]));
+  const parts: string[] = [];
+  let roomId = c.roomId;
+  if (!roomId && Array.isArray(c.ancestorIds) && c.ancestorIds.length) {
+    const root = byId.get(c.ancestorIds[0]);
+    roomId = root?.roomId;
+  }
+  if (roomId && roomById.get(roomId)) parts.push(roomById.get(roomId)!.name);
+  for (const aid of c.ancestorIds || []) {
+    const a = byId.get(aid);
+    if (a) parts.push(a.name);
+  }
+  parts.push(c.name);
+  return parts.join(' / ');
+}
+
+function subtreeHeight(id: string): number {
+  let max = 0;
+  const kids = allContainers.value.filter((c) => c.parentId === id);
+  for (const k of kids) {
+    max = Math.max(max, 1 + subtreeHeight(k.id));
+  }
+  return max;
+}
+
+const moveOptions = computed(() => {
+  if (!container.value) return { rooms: [] as any[], containers: [] as any[] };
+  const selfId = container.value.id;
+  const selfDepth = container.value.depth ?? 0;
+  const height = subtreeHeight(selfId);
+  const forbidden = new Set<string>([selfId]);
+  for (const c of allContainers.value) {
+    if ((c.ancestorIds || []).includes(selfId)) forbidden.add(c.id);
+  }
+  const containers = allContainers.value.filter((c) => {
+    if (forbidden.has(c.id)) return false;
+    const newDepth = (c.depth ?? 0) + 1 + height;
+    return newDepth <= MAX_CONTAINER_DEPTH;
+  });
+  return { rooms: rooms.value, containers };
+});
+
 const columnHelper = createColumnHelper<any>();
 
 const columns = computed(() => {
@@ -54,7 +117,14 @@ const columns = computed(() => {
       cell: (info) => info.getValue(),
     }),
     ...fields.value
-      .filter((f) => f.showInTable)
+      .filter((f) => {
+        if (!f.showInTable) return false;
+        const mode = f.appliesTo?.mode ?? 'all';
+        if (mode === 'all') return true;
+        if (mode === 'container') return f.appliesTo?.containerId === container.value?.id;
+        // Tag-scoped fields stay on the item form; table shows all-or-container columns.
+        return mode !== 'tag';
+      })
       .map((f) =>
         columnHelper.accessor((row) => row.attributes?.[f.key], {
           id: f.key,
@@ -115,26 +185,88 @@ async function addItem() {
   router.push(`/house/items/${created.id}`);
 }
 
+const filteredItemCount = computed(() => table.getRowModel().rows.length);
+const canQuickAddFromSearch = computed(
+  () => Boolean(globalFilter.value.trim()) && filteredItemCount.value === 0,
+);
+
+async function quickAddFromSearch() {
+  const name = globalFilter.value.trim();
+  if (!name) return;
+  const created = await api<any>('/items', {
+    method: 'POST',
+    json: { containerId: route.params.id, name },
+  });
+  globalFilter.value = '';
+  await load();
+  router.push(`/house/items/${created.id}`);
+}
+
 async function addChild() {
   await api('/containers', {
     method: 'POST',
-    json: { name: childName.value, kind: 'box', parentId: route.params.id },
+    json: { name: childName.value, kind: childKind.value, parentId: route.params.id },
   });
   childName.value = '';
+  childKind.value = 'box';
   showAddChild.value = false;
   await load();
+}
+
+function openEdit() {
+  editName.value = container.value.name;
+  editKind.value = container.value.kind;
+  showEdit.value = true;
+}
+
+async function saveEdit() {
+  await api(`/containers/${route.params.id}`, {
+    method: 'PATCH',
+    json: { name: editName.value, kind: editKind.value },
+  });
+  showEdit.value = false;
+  await load();
+}
+
+async function swapChildren(i: number, j: number) {
+  const a = children.value[i];
+  const b = children.value[j];
+  if (!a || !b) return;
+  const aOrder = a.sortOrder ?? i;
+  const bOrder = b.sortOrder ?? j;
+  await Promise.all([
+    api(`/containers/${a.id}`, { method: 'PATCH', json: { sortOrder: bOrder } }),
+    api(`/containers/${b.id}`, { method: 'PATCH', json: { sortOrder: aOrder } }),
+  ]);
+  await load();
+}
+
+async function deleteContainer() {
+  if (!window.confirm(t('app.confirmDeleteContainer'))) return;
+  err.value = '';
+  try {
+    await api(`/containers/${route.params.id}`, { method: 'DELETE' });
+    router.replace(backTo());
+  } catch (ex) {
+    err.value = ex instanceof ApiError ? ex.message : String(ex);
+  }
 }
 
 async function moveHere() {
   if (!moveTarget.value) return;
   if (!window.confirm(t('app.confirmMove'))) return;
+  moveError.value = '';
   const [type, id] = moveTarget.value.split(':');
-  await api(`/containers/${route.params.id}/move`, {
-    method: 'POST',
-    json: type === 'room' ? { roomId: id } : { parentId: id },
-  });
-  showMove.value = false;
-  await load();
+  try {
+    await api(`/containers/${route.params.id}/move`, {
+      method: 'POST',
+      json: type === 'room' ? { roomId: id } : { parentId: id },
+    });
+    showMove.value = false;
+    await load();
+  } catch (ex) {
+    moveError.value = ex instanceof ApiError ? ex.message : String(ex);
+  }
 }
 </script>
 
@@ -143,37 +275,72 @@ async function moveHere() {
     <RouterLink class="handheld-only" :to="backTo()">← {{ t('app.back') }}</RouterLink>
     <div class="muted desktop-only">
       <RouterLink to="/house">{{ t('app.house') }}</RouterLink>
-      <template v-if="breadcrumb?.room"> / {{ breadcrumb.room.name }}</template>
+      <template v-if="breadcrumb?.room">
+        /
+        <RouterLink :to="`/house/rooms/${breadcrumb.room.id}`">{{ breadcrumb.room.name }}</RouterLink>
+      </template>
       <template v-for="a in breadcrumb?.ancestors || []" :key="a.id">
         / <RouterLink :to="`/house/containers/${a.id}`">{{ a.name }}</RouterLink>
       </template>
       / {{ container.name }}
     </div>
-    <div class="row">
-      <h2 class="page-title">{{ container.name }}</h2>
-      <span class="muted">{{ kindLabel(container.kind) }} · {{ container.publicCode }}</span>
+    <div class="stack" style="gap: 0.35rem">
+      <div class="row" style="align-items: flex-start">
+        <div class="flex-1 stack" style="gap: 0.15rem; min-width: 0">
+          <h2 class="page-title" style="flex: none">{{ container.name }}</h2>
+          <span class="muted" style="font-size: 0.9rem">
+            {{ kindLabel(container.kind) }} · {{ container.publicCode }}
+          </span>
+        </div>
+        <button type="button" @click="openEdit">{{ t('app.edit') }}</button>
+        <button v-if="isAdmin" class="danger" type="button" @click="deleteContainer">
+          {{ t('app.delete') }}
+        </button>
+      </div>
     </div>
+    <p v-if="err" class="error-text">{{ err }}</p>
     <div class="row">
       <button type="button" @click="showAddChild = true">{{ t('app.createContainer') }}</button>
       <button class="primary" type="button" @click="showAddItem = true">
         {{ t('app.createItem') }}
       </button>
-      <button type="button" @click="showMove = true">{{ t('app.move') }}</button>
+      <button type="button" @click="showMove = true; moveError = ''">{{ t('app.move') }}</button>
       <RouterLink :to="`/labels?code=${container.publicCode}`">{{ t('app.printLabels') }}</RouterLink>
     </div>
 
     <section class="card stack">
       <strong>{{ t('app.containers') }}</strong>
-      <RouterLink v-for="c in children" :key="c.id" class="row" :to="`/house/containers/${c.id}`">
-        {{ c.name }} <span class="muted">{{ kindLabel(c.kind) }}</span>
-      </RouterLink>
+      <div v-for="(c, i) in children" :key="c.id" class="row" style="gap: 0.35rem">
+        <RouterLink class="flex-1 row" :to="`/house/containers/${c.id}`">
+          {{ c.name }} <span class="muted">{{ kindLabel(c.kind) }}</span>
+        </RouterLink>
+        <button type="button" :disabled="i === 0" @click="swapChildren(i, i - 1)">↑</button>
+        <button type="button" :disabled="i === children.length - 1" @click="swapChildren(i, i + 1)">
+          ↓
+        </button>
+      </div>
       <div v-if="!children.length" class="muted">{{ t('app.empty') }}</div>
     </section>
 
     <section class="card stack">
       <div class="row">
         <strong class="flex-1">{{ t('app.items') }}</strong>
-        <input v-model="globalFilter" :placeholder="t('app.search')" style="max-width: 200px" />
+        <input
+          v-model="globalFilter"
+          class="flex-1"
+          :placeholder="t('app.search')"
+          style="max-width: 200px"
+        />
+        <button
+          v-if="canQuickAddFromSearch"
+          class="primary"
+          type="button"
+          :aria-label="t('app.createItem')"
+          :title="t('app.quickAddItem', { name: globalFilter.trim() })"
+          @click="quickAddFromSearch"
+        >
+          +
+        </button>
       </div>
       <div class="table-wrap">
         <table class="data">
@@ -219,7 +386,10 @@ async function moveHere() {
           </tbody>
         </table>
       </div>
-      <div v-if="!items.length" class="muted">{{ t('app.empty') }}</div>
+      <div v-if="!items.length && !globalFilter.trim()" class="muted">{{ t('app.empty') }}</div>
+      <div v-else-if="canQuickAddFromSearch" class="muted">
+        {{ t('app.noMatches') }} — {{ t('app.quickAddHint') }}
+      </div>
     </section>
 
     <div v-if="showAddChild" class="sheet" @click.self="showAddChild = false">
@@ -227,7 +397,13 @@ async function moveHere() {
         <h3>{{ t('app.createContainer') }}</h3>
         <label>
           {{ t('app.name') }}
-          <input v-model="childName" required :placeholder="t('app.name')" />
+          <input ref="addChildInput" v-model="childName" required :placeholder="t('app.name')" />
+        </label>
+        <label>
+          {{ t('app.kind') }}
+          <select v-model="childKind">
+            <option v-for="k in kinds" :key="k" :value="k">{{ kindLabel(k) }}</option>
+          </select>
         </label>
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.add') }}</button>
@@ -241,7 +417,7 @@ async function moveHere() {
         <h3>{{ t('app.createItem') }}</h3>
         <label>
           {{ t('app.name') }}
-          <input v-model="itemName" required :placeholder="t('app.name')" />
+          <input ref="addItemInput" v-model="itemName" required :placeholder="t('app.name')" />
         </label>
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.add') }}</button>
@@ -250,20 +426,41 @@ async function moveHere() {
       </form>
     </div>
 
+    <div v-if="showEdit" class="sheet" @click.self="showEdit = false">
+      <form class="panel stack" @submit.prevent="saveEdit">
+        <h3>{{ t('app.edit') }}</h3>
+        <label>
+          {{ t('app.name') }}
+          <input ref="editInput" v-model="editName" required :placeholder="t('app.name')" />
+        </label>
+        <label>
+          {{ t('app.kind') }}
+          <select v-model="editKind">
+            <option v-for="k in kinds" :key="k" :value="k">{{ kindLabel(k) }}</option>
+          </select>
+        </label>
+        <div class="sheet-actions">
+          <button class="primary" type="submit">{{ t('app.save') }}</button>
+          <button type="button" @click="showEdit = false">{{ t('app.cancel') }}</button>
+        </div>
+      </form>
+    </div>
+
     <div v-if="showMove" class="sheet" @click.self="showMove = false">
       <div class="panel stack">
         <h3>{{ t('app.move') }}</h3>
+        <p v-if="moveError" class="error-text">{{ moveError }}</p>
         <select v-model="moveTarget">
           <option value="">—</option>
-          <option v-for="r in rooms" :key="r.id" :value="`room:${r.id}`">
+          <option v-for="r in moveOptions.rooms" :key="r.id" :value="`room:${r.id}`">
             {{ t('app.rooms') }}: {{ r.name }}
           </option>
           <option
-            v-for="c in allContainers.filter((x) => x.id !== container.id)"
+            v-for="c in moveOptions.containers"
             :key="c.id"
             :value="`container:${c.id}`"
           >
-            {{ c.name }}
+            {{ containerPath(c) }}
           </option>
         </select>
         <div class="sheet-actions">

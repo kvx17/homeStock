@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { api } from '../api';
+import { ApiError, api } from '../api';
+import { useAutofocusOn } from '../composables/useAutofocusOn';
 
 type ShoppingItem = {
   id: string;
@@ -18,12 +19,22 @@ type ShoppingItem = {
 const { t } = useI18n();
 const items = ref<ShoppingItem[]>([]);
 const markets = ref<any[]>([]);
+const containers = ref<any[]>([]);
+const rooms = ref<any[]>([]);
 const label = ref('');
 const marketId = ref('');
 const showAdd = ref(false);
 const marketFilter = ref('');
 const busyId = ref<string | null>(null);
 const toast = ref('');
+const showBought = ref(false);
+const addInput = useAutofocusOn(showAdd);
+const boughtQtyInput = useAutofocusOn(showBought);
+const boughtItem = ref<ShoppingItem | null>(null);
+const boughtQty = ref(1);
+const boughtExpiry = ref('');
+const boughtContainerId = ref('');
+const boughtError = ref('');
 
 const filtered = computed(() => {
   if (!marketFilter.value) return items.value;
@@ -50,9 +61,24 @@ function itemTitle(item: ShoppingItem) {
   return item.productName || item.label || t('app.unknownProduct');
 }
 
+function containerLabel(c: any): string {
+  const room = rooms.value.find((r) => r.id === c.roomId);
+  const byId = new Map(containers.value.map((x) => [x.id, x]));
+  const parts: string[] = [];
+  if (room) parts.push(room.name);
+  for (const aid of c.ancestorIds || []) {
+    const a = byId.get(aid);
+    if (a) parts.push(a.name);
+  }
+  parts.push(c.name);
+  return parts.join(' / ');
+}
+
 async function load() {
   items.value = await api('/shopping');
   markets.value = await api('/markets');
+  containers.value = await api('/containers');
+  rooms.value = await api('/rooms');
 }
 
 onMounted(load);
@@ -80,17 +106,47 @@ async function toggle(item: ShoppingItem) {
   }
 }
 
-async function bought(item: ShoppingItem) {
-  if (busyId.value) return;
-  if (!window.confirm(t('app.bought') + ': ' + itemTitle(item) + '?')) return;
-  busyId.value = item.id;
+async function openBought(item: ShoppingItem) {
+  boughtItem.value = item;
+  boughtQty.value = item.quantity || 1;
+  boughtExpiry.value = '';
+  boughtContainerId.value = '';
+  boughtError.value = '';
+  if (item.productId) {
+    try {
+      const detail = await api<any>(`/products/${item.productId}`);
+      if (detail?.product?.defaultContainerId) {
+        boughtContainerId.value = detail.product.defaultContainerId;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  showBought.value = true;
+}
+
+async function confirmBought() {
+  if (!boughtItem.value || busyId.value) return;
+  busyId.value = boughtItem.value.id;
+  boughtError.value = '';
   try {
-    await api(`/shopping/${item.id}/bought`, { method: 'POST', json: {} });
+    await api(`/shopping/${boughtItem.value.id}/bought`, {
+      method: 'POST',
+      json: {
+        quantity: boughtQty.value,
+        expiresOn: boughtExpiry.value || undefined,
+        containerId: boughtContainerId.value || undefined,
+      },
+    });
+    showBought.value = false;
+    boughtItem.value = null;
     toast.value = t('app.bought');
     window.setTimeout(() => {
       toast.value = '';
     }, 2500);
     await load();
+  } catch (e) {
+    boughtError.value = e instanceof ApiError ? e.message : String(e);
   } finally {
     busyId.value = null;
   }
@@ -162,7 +218,7 @@ async function remove(item: ShoppingItem) {
           <button
             type="button"
             :disabled="busyId === item.id"
-            @click="bought(item)"
+            @click="openBought(item)"
           >
             {{ t('app.bought') }}
           </button>
@@ -188,7 +244,7 @@ async function remove(item: ShoppingItem) {
         <h3>{{ t('app.addItem') }}</h3>
         <label>
           {{ t('app.name') }}
-          <input v-model="label" :placeholder="t('app.name')" required />
+          <input ref="addInput" v-model="label" :placeholder="t('app.name')" required />
         </label>
         <label>
           {{ t('app.market') }}
@@ -200,6 +256,41 @@ async function remove(item: ShoppingItem) {
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.add') }}</button>
           <button type="button" @click="showAdd = false">{{ t('app.cancel') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="showBought && boughtItem" class="sheet" @click.self="showBought = false">
+      <form class="panel stack" @submit.prevent="confirmBought">
+        <h3>{{ t('app.bought') }}: {{ itemTitle(boughtItem) }}</h3>
+        <p v-if="boughtError" class="error-text">{{ boughtError }}</p>
+        <label>
+          {{ t('app.quantity') }}
+          <input
+            ref="boughtQtyInput"
+            v-model.number="boughtQty"
+            type="number"
+            min="0.01"
+            step="any"
+            required
+          />
+        </label>
+        <label>
+          {{ t('app.expiry') }}
+          <input v-model="boughtExpiry" type="date" />
+        </label>
+        <label>
+          {{ t('app.location') }}
+          <select v-model="boughtContainerId">
+            <option value="">—</option>
+            <option v-for="c in containers" :key="c.id" :value="c.id">
+              {{ containerLabel(c) }}
+            </option>
+          </select>
+        </label>
+        <div class="sheet-actions">
+          <button class="primary" type="submit" :disabled="!!busyId">{{ t('app.bought') }}</button>
+          <button type="button" @click="showBought = false">{{ t('app.cancel') }}</button>
         </div>
       </form>
     </div>

@@ -32,10 +32,11 @@ export function mapOffV2Response(data: {
   const product = data.product;
   if (!statusOk || !product) return null;
 
+  // Prefer English; fall back to default then Slovak when English is missing.
   const name =
-    (product.product_name_sk as string) ||
+    (product.product_name_en as string) ||
     (product.product_name as string) ||
-    (product.product_name_en as string);
+    (product.product_name_sk as string);
   if (!name?.trim()) return null;
 
   const nutrimentsRaw = (product.nutriments ?? {}) as Record<string, number>;
@@ -48,24 +49,28 @@ export function mapOffV2Response(data: {
     | { front?: { display?: { sk?: string; en?: string } } }
     | undefined;
   const imageUrl =
-    selected?.front?.display?.sk ||
     selected?.front?.display?.en ||
+    selected?.front?.display?.sk ||
     (typeof product.image_front_url === 'string' ? product.image_front_url : undefined) ||
     (typeof product.image_url === 'string' ? product.image_url : undefined) ||
     undefined;
 
   const generic =
-    typeof product.generic_name_sk === 'string'
-      ? product.generic_name_sk
+    typeof product.generic_name_en === 'string'
+      ? product.generic_name_en
       : typeof product.generic_name === 'string'
         ? product.generic_name
-        : undefined;
+        : typeof product.generic_name_sk === 'string'
+          ? product.generic_name_sk
+          : undefined;
   const ingredients =
-    typeof product.ingredients_text_sk === 'string'
-      ? product.ingredients_text_sk
+    typeof product.ingredients_text_en === 'string'
+      ? product.ingredients_text_en
       : typeof product.ingredients_text === 'string'
         ? product.ingredients_text
-        : undefined;
+        : typeof product.ingredients_text_sk === 'string'
+          ? product.ingredients_text_sk
+          : undefined;
 
   return {
     name: name.trim(),

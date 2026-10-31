@@ -347,7 +347,8 @@ export class ProductsService {
       if (input.barcode == null || !input.barcode.trim()) {
         set.barcode = null;
       } else {
-        const barcode = normalizeBarcode(input.barcode);
+        let barcode = normalizeBarcode(input.barcode);
+        if (!barcode) barcode = coerceBarcode(input.barcode);
         if (!barcode) conflict('Invalid barcode');
         const existing = await this.c().products.findOne({
           householdId: scope.householdId,
@@ -361,9 +362,16 @@ export class ProductsService {
     if (input.minQuantity !== undefined) set.minQuantity = input.minQuantity;
     if (input.unit !== undefined) set.unit = input.unit;
     if (input.defaultContainerId !== undefined) {
-      set.defaultContainerId = input.defaultContainerId
-        ? new ObjectId(input.defaultContainerId)
-        : null;
+      if (input.defaultContainerId) {
+        const container = await this.c().containers.findOne({
+          _id: new ObjectId(input.defaultContainerId),
+          householdId: scope.householdId,
+        });
+        if (!container) notFound('Container');
+        set.defaultContainerId = container!._id;
+      } else {
+        set.defaultContainerId = null;
+      }
     }
     if (input.coverMediaId !== undefined) {
       set.coverMediaId = input.coverMediaId ? new ObjectId(input.coverMediaId) : null;

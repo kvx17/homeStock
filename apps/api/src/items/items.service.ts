@@ -1,6 +1,9 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { SCHEMA_VERSION, buildSearchText, generatePublicCode } from '@homestock/shared';
+import { env } from '../config/env';
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
 import { notFound } from '../common/errors';
@@ -161,6 +164,27 @@ export class ItemsService {
   }
 
   async deleteItem(scope: HouseholdScope, id: ObjectId) {
+    const media = await this.c()
+      .media.find({
+        householdId: scope.householdId,
+        ownerType: 'item',
+        ownerId: id,
+      })
+      .toArray();
+    for (const m of media) {
+      if (/^[a-f0-9]+$/i.test(m.storageKey)) {
+        for (const variant of ['original', 'card', 'thumb'] as const) {
+          await fs.unlink(path.join(env.uploadDir, variant, `${m.storageKey}.jpg`)).catch(() => {});
+        }
+      }
+    }
+    if (media.length) {
+      await this.c().media.deleteMany({
+        householdId: scope.householdId,
+        ownerType: 'item',
+        ownerId: id,
+      });
+    }
     const res = await this.c().items.deleteOne({ _id: id, householdId: scope.householdId });
     if (!res.deletedCount) notFound('Item');
     return { ok: true };

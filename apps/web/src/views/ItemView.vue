@@ -1,36 +1,94 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
-import { useRoute, RouterLink } from 'vue-router';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
+import { ApiError, api, mediaUrl, resizeImage, uploadMedia } from '../api';
 
 const route = useRoute();
+const router = useRouter();
 const { t } = useI18n();
 const item = ref<any>(null);
 const fields = ref<any[]>([]);
 const media = ref<any[]>([]);
+const containers = ref<any[]>([]);
+const rooms = ref<any[]>([]);
+const tagsText = ref('');
+const err = ref('');
 const nfcOk = typeof window !== 'undefined' && 'NDEFReader' in window;
+
+const applicableFields = computed(() => {
+  if (!item.value) return [];
+  return fields.value.filter((f) => {
+    const mode = f.appliesTo?.mode ?? 'all';
+    if (mode === 'all') return true;
+    if (mode === 'container') return f.appliesTo?.containerId === item.value.containerId;
+    if (mode === 'tag') {
+      const tag = f.appliesTo?.tag;
+      return tag && Array.isArray(item.value.tags) && item.value.tags.includes(tag);
+    }
+    return true;
+  });
+});
+
+function containerLabel(c: any): string {
+  const room = rooms.value.find((r) => r.id === c.roomId);
+  const byId = new Map(containers.value.map((x) => [x.id, x]));
+  const parts: string[] = [];
+  if (room) parts.push(room.name);
+  for (const aid of c.ancestorIds || []) {
+    const a = byId.get(aid);
+    if (a) parts.push(a.name);
+  }
+  parts.push(c.name);
+  return parts.join(' / ');
+}
 
 async function load() {
   item.value = await api(`/items/${route.params.id}`);
   if (!item.value.attributes) item.value.attributes = {};
+  if (!Array.isArray(item.value.tags)) item.value.tags = [];
+  tagsText.value = item.value.tags.join(', ');
   fields.value = await api('/fields');
   media.value = await api(`/media?ownerType=item&ownerId=${route.params.id}`);
+  containers.value = await api('/containers');
+  rooms.value = await api('/rooms');
 }
 onMounted(load);
 watch(() => route.params.id, load);
 
 async function save() {
-  await api(`/items/${route.params.id}`, {
-    method: 'PATCH',
-    json: {
-      name: item.value.name,
-      notes: item.value.notes,
-      tags: item.value.tags,
-      attributes: item.value.attributes,
-    },
-  });
-  await load();
+  err.value = '';
+  const tags = tagsText.value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  try {
+    await api(`/items/${route.params.id}`, {
+      method: 'PATCH',
+      json: {
+        name: item.value.name,
+        notes: item.value.notes,
+        tags,
+        attributes: item.value.attributes,
+        containerId: item.value.containerId,
+      },
+    });
+    await load();
+  } catch (e) {
+    err.value = e instanceof ApiError ? e.message : String(e);
+  }
+}
+
+async function remove() {
+  if (!window.confirm(t('app.confirmDelete'))) return;
+  err.value = '';
+  try {
+    const containerId = item.value.containerId;
+    await api(`/items/${route.params.id}`, { method: 'DELETE' });
+    router.replace(containerId ? `/house/containers/${containerId}` : '/house');
+  } catch (e) {
+    err.value = e instanceof ApiError ? e.message : String(e);
+  }
 }
 
 async function onPhoto(e: Event) {
@@ -51,10 +109,14 @@ async function setCover(mediaId: string) {
 
 async function writeNfc() {
   if (!nfcOk) return alert(t('app.noNfc'));
-  const url = `${location.origin}/s/${item.value.publicCode}`;
-  // @ts-expect-error Web NFC
-  const ndef = new NDEFReader();
-  await ndef.write({ records: [{ recordType: 'url', data: url }] });
+  try {
+    const url = `${location.origin}/s/${item.value.publicCode}`;
+    // @ts-expect-error Web NFC
+    const ndef = new NDEFReader();
+    await ndef.write({ records: [{ recordType: 'url', data: url }] });
+  } catch {
+    alert(t('app.noNfc'));
+  }
 }
 </script>
 
@@ -65,13 +127,21 @@ async function writeNfc() {
     </RouterLink>
     <h2 class="page-title">{{ item.name }}</h2>
     <p class="muted">{{ item.publicCode }}</p>
+    <p v-if="err" class="error-text">{{ err }}</p>
     <form class="card stack" @submit.prevent="save">
       <label>{{ t('app.name') }}<input v-model="item.name" /></label>
       <label>{{ t('app.notes') }}<textarea v-model="item.notes" rows="3" /></label>
-      <label
-        v-for="f in fields"
-        :key="f.id"
-      >
+      <label>
+        {{ t('app.tags') }}
+        <input v-model="tagsText" :placeholder="t('app.tagsHint')" />
+      </label>
+      <label>
+        {{ t('app.location') }}
+        <select v-model="item.containerId">
+          <option v-for="c in containers" :key="c.id" :value="c.id">{{ containerLabel(c) }}</option>
+        </select>
+      </label>
+      <label v-for="f in applicableFields" :key="f.id">
         {{ f.label }}
         <input
           v-if="f.type === 'text' || f.type === 'date'"
@@ -92,8 +162,34 @@ async function writeNfc() {
           <option value="">—</option>
           <option v-for="o in f.options || []" :key="o" :value="o">{{ o }}</option>
         </select>
+        <div v-else-if="f.type === 'multiselect'" class="stack">
+          <label
+            v-for="o in f.options || []"
+            :key="o"
+            class="row"
+            style="color: inherit"
+          >
+            <input
+              type="checkbox"
+              :checked="Array.isArray(item.attributes[f.key]) && item.attributes[f.key].includes(o)"
+              @change="
+                (() => {
+                  const cur = Array.isArray(item.attributes[f.key]) ? [...item.attributes[f.key]] : [];
+                  const checked = ($event.target as HTMLInputElement).checked;
+                  item.attributes[f.key] = checked
+                    ? [...new Set([...cur, o])]
+                    : cur.filter((x: string) => x !== o);
+                })()
+              "
+            />
+            {{ o }}
+          </label>
+        </div>
       </label>
-      <button class="primary" type="submit">{{ t('app.save') }}</button>
+      <div class="row">
+        <button class="primary" type="submit">{{ t('app.save') }}</button>
+        <button class="danger" type="button" @click="remove">{{ t('app.delete') }}</button>
+      </div>
     </form>
 
     <section class="card stack">

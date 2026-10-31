@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { ClientSession, ObjectId } from 'mongodb';
 import {
   MAX_CONTAINER_DEPTH,
@@ -8,7 +8,7 @@ import {
 } from '@homestock/shared';
 import { cols } from '../database/collections';
 import { getClient, getDb } from '../database/mongo';
-import { conflict, notFound } from '../common/errors';
+import { AppError, conflict, notFound } from '../common/errors';
 import type { ContainerKind, HouseholdScope } from '../database/types';
 
 @Injectable()
@@ -346,11 +346,43 @@ export class LocationsService {
     return { ok: true };
   }
 
-  async findByPublicCode(code: string) {
-    const container = await this.c().containers.findOne({ publicCode: code });
+  async findByPublicCode(
+    scope: HouseholdScope,
+    code: string,
+    opts: { userId: ObjectId; isSuperAdmin: boolean },
+  ) {
+    const container = await this.c().containers.findOne({
+      publicCode: code,
+      ...this.scopeFilter(scope),
+    });
     if (container) return { type: 'container' as const, doc: container };
-    const item = await this.c().items.findOne({ publicCode: code });
+    const item = await this.c().items.findOne({
+      publicCode: code,
+      ...this.scopeFilter(scope),
+    });
     if (item) return { type: 'item' as const, doc: item };
+
+    const otherContainer = await this.c().containers.findOne({ publicCode: code });
+    const otherItem = otherContainer
+      ? null
+      : await this.c().items.findOne({ publicCode: code });
+    const other = otherContainer ?? otherItem;
+    if (other) {
+      let canSwitch = opts.isSuperAdmin;
+      if (!canSwitch) {
+        const m = await this.c().memberships.findOne({
+          userId: opts.userId,
+          householdId: other.householdId,
+        });
+        canSwitch = !!m;
+      }
+      if (canSwitch) {
+        throw new AppError('Label is in another household', HttpStatus.CONFLICT, {
+          code: 'WRONG_HOUSEHOLD',
+          householdId: other.householdId.toHexString(),
+        });
+      }
+    }
     notFound('Label');
   }
 

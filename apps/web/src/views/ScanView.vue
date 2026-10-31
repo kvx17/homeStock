@@ -1,31 +1,51 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { api } from '../api';
+import { ApiError, api } from '../api';
+import PlacePicker from '../components/PlacePicker.vue';
 import ProductFacts from '../components/ProductFacts.vue';
 import { useBarcodeScanner } from '../composables/useBarcodeScanner';
+import { useAutofocusOn } from '../composables/useAutofocusOn';
+import { useRecentContainers } from '../composables/useRecentContainers';
 
 const { t } = useI18n();
 const router = useRouter();
+const { recentIds, remember } = useRecentContainers();
 const manualInput = ref<HTMLInputElement | null>(null);
 const status = ref('');
 const sheet = ref<any>(null);
+const needsName = computed(() => Boolean(sheet.value && !sheet.value.product));
+const sheetNameInput = useAutofocusOn(needsName);
 const qty = ref(1);
 const newName = ref('');
 const expiresOn = ref('');
+const containerId = ref('');
+const containers = ref<any[]>([]);
+const rooms = ref<any[]>([]);
 const lookingUp = ref(false);
 const manualBarcode = ref('');
-const showManual = ref(false);
 const adding = ref(false);
+const addError = ref('');
 const confirmMsg = ref('');
 const cameraBlocked = ref(false);
 
 let stopCameraFn = () => {};
+let placesLoaded = false;
+
+async function ensurePlaces() {
+  if (placesLoaded) return;
+  const [c, r] = await Promise.all([api<any[]>('/containers'), api<any[]>('/rooms')]);
+  containers.value = c;
+  rooms.value = r;
+  placesLoaded = true;
+}
 
 async function onCode(raw: string) {
   const code = raw.trim();
   if (!code) return;
+  // Keep the open confirm sheet until the user finishes or cancels.
+  if (sheet.value) return;
 
   const match = code.match(/\/s\/([A-Z0-9]+)/i);
   if (match) {
@@ -36,6 +56,7 @@ async function onCode(raw: string) {
 
   status.value = code;
   lookingUp.value = true;
+  addError.value = '';
   try {
     const lookup = await api<any>(`/products/lookup?barcode=${encodeURIComponent(code)}`);
     sheet.value = {
@@ -45,11 +66,18 @@ async function onCode(raw: string) {
     };
     newName.value = lookup.product?.name || lookup.catalog?.name || '';
     qty.value = 1;
+    expiresOn.value = '';
+    // Default: Food & Supplies; user can pick a container in the sheet.
+    containerId.value = '';
+    void ensurePlaces();
   } catch (e) {
-    status.value = String(e);
+    status.value = e instanceof ApiError ? e.message : String(e);
     sheet.value = { barcode: code, product: null, catalog: null };
     newName.value = '';
     qty.value = 1;
+    expiresOn.value = '';
+    containerId.value = '';
+    void ensurePlaces();
   } finally {
     lookingUp.value = false;
   }
@@ -70,15 +98,19 @@ stopCameraFn = stopCamera;
 async function addStock() {
   if (!sheet.value || adding.value) return;
   adding.value = true;
+  addError.value = '';
   try {
     const body: any = {
       quantity: qty.value,
       barcode: sheet.value.barcode,
       expiresOn: expiresOn.value || undefined,
+      unit: sheet.value.product?.unit,
     };
     if (sheet.value.product) body.productId = sheet.value.product.id;
     else body.name = newName.value || sheet.value.barcode;
+    if (containerId.value) body.containerId = containerId.value;
     await api('/stock/add', { method: 'POST', json: body });
+    remember(containerId.value || null);
     const name =
       sheet.value.product?.name ||
       sheet.value.catalog?.name ||
@@ -87,9 +119,15 @@ async function addStock() {
     confirmMsg.value = t('app.addedStock', { qty: qty.value, name });
     sheet.value = null;
     status.value = '';
+    expiresOn.value = '';
+    containerId.value = '';
     window.setTimeout(() => {
       confirmMsg.value = '';
     }, 3500);
+    await nextTick();
+    manualInput.value?.focus();
+  } catch (e) {
+    addError.value = e instanceof ApiError ? e.message : String(e);
   } finally {
     adding.value = false;
   }
@@ -113,20 +151,18 @@ async function beginCamera() {
     else if (result.reason === 'denied')
       status.value = t('app.cameraDenied') + (result.error ? ' — ' + result.error : '');
     else status.value = result.error || t('app.cameraDenied');
+    await nextTick();
+    manualInput.value?.focus();
     return;
   }
   status.value = t('app.scanHint');
 }
 
-async function openManual() {
-  showManual.value = true;
-  await nextTick();
-  manualInput.value?.focus();
-}
-
 onMounted(() => {
   armWedge(true);
   void beginCamera();
+  void ensurePlaces();
+  void nextTick(() => manualInput.value?.focus());
 });
 </script>
 
@@ -157,11 +193,10 @@ onMounted(() => {
         <button class="primary" type="button" @click="beginCamera">
           {{ t('app.allowCamera') }}
         </button>
-        <button type="button" @click="openManual">{{ t('app.typeCode') }}</button>
       </div>
     </div>
 
-    <div v-if="showManual || !cameraOn" class="stack">
+    <div class="stack">
       <label>
         {{ t('app.barcode') }}
         <div class="row">
@@ -194,14 +229,16 @@ onMounted(() => {
         {{ t('app.startCamera') }}
       </button>
       <button v-else type="button" @click="stopCamera">{{ t('app.stopCamera') }}</button>
-      <button v-if="cameraOn && !showManual" type="button" @click="openManual">
-        {{ t('app.typeCode') }}
-      </button>
     </div>
 
-    <div v-if="sheet" class="sheet" @click.self="sheet = null">
+    <div
+      v-if="sheet"
+      class="sheet"
+      @click.self="sheet = null; addError = ''"
+    >
       <div class="panel stack">
         <h3>{{ sheet.product?.name || sheet.catalog?.name || t('app.unknownProduct') }}</h3>
+        <p v-if="addError" class="error-text">{{ addError }}</p>
         <ProductFacts
           :product="
             sheet.product
@@ -213,7 +250,12 @@ onMounted(() => {
         />
         <label v-if="!sheet.product">
           {{ t('app.name') }}
-          <input v-model="newName" :placeholder="t('app.enterName')" required />
+          <input
+            ref="sheetNameInput"
+            v-model="newName"
+            :placeholder="t('app.enterName')"
+            required
+          />
         </label>
         <label>
           {{ t('app.quantity') }}
@@ -238,6 +280,15 @@ onMounted(() => {
         <label>
           {{ t('app.expiry') }}
           <input v-model="expiresOn" type="date" />
+        </label>
+        <label>
+          {{ t('app.addTo') }}
+          <PlacePicker
+            v-model="containerId"
+            :containers="containers"
+            :rooms="rooms"
+            :recent-ids="recentIds"
+          />
         </label>
         <div class="sheet-actions">
           <button class="primary" type="button" :disabled="adding" @click="addStock">

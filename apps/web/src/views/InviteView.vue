@@ -33,6 +33,7 @@ async function submit() {
   <div class="stack auth-wrap">
     <h1>{{ t('app.invite') }}</h1>
     <form class="card stack" @submit.prevent="submit">
+      <p class="muted">{{ t('app.inviteExistingHint') }}</p>
       <label>
         {{ t('app.name') }}
         <input v-model="displayName" required minlength="1" />

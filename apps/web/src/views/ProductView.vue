@@ -9,6 +9,10 @@ const route = useRoute();
 const { t } = useI18n();
 const data = ref<any>(null);
 const prices = ref<any[]>([]);
+const media = ref<any[]>([]);
+const containers = ref<any[]>([]);
+const rooms = ref<any[]>([]);
+const defaultContainerId = ref('');
 const qty = ref(1);
 const queryText = ref('');
 const querying = ref(false);
@@ -24,15 +28,40 @@ const nameBusy = ref(false);
 const removingFetched = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
 
+function containerLabel(c: any): string {
+  const room = rooms.value.find((r) => r.id === c.roomId);
+  const byId = new Map(containers.value.map((x) => [x.id, x]));
+  const parts: string[] = [];
+  if (room) parts.push(room.name);
+  for (const aid of c.ancestorIds || []) {
+    const a = byId.get(aid);
+    if (a) parts.push(a.name);
+  }
+  parts.push(c.name);
+  return parts.join(' / ');
+}
+
 async function load() {
   data.value = await api(`/products/${route.params.id}`);
   prices.value = await api(`/products/${route.params.id}/prices`);
+  media.value = await api(`/media?ownerType=product&ownerId=${route.params.id}`);
+  containers.value = await api('/containers');
+  rooms.value = await api('/rooms');
+  defaultContainerId.value = data.value?.product?.defaultContainerId || '';
   if (!queryText.value && data.value?.product?.name) {
     queryText.value = data.value.product.name;
   }
 }
 onMounted(load);
 watch(() => route.params.id, load);
+
+async function saveDefaultPlace() {
+  await api(`/products/${route.params.id}`, {
+    method: 'PATCH',
+    json: { defaultContainerId: defaultContainerId.value || null },
+  });
+  await load();
+}
 
 async function saveFacts(patch: ProductFactPatch) {
   await api(`/products/${route.params.id}`, {
@@ -99,12 +128,13 @@ async function removeFetched() {
       ['ingredientsText', 'ingredientsText'],
     ];
     for (const [ownKey, catKey] of pairs) {
+      const key = String(ownKey);
       const own = product[ownKey];
       const cat = catalog[catKey];
       if (own == null || own === '') {
-        patch[ownKey] = null;
+        patch[key] = null;
       } else if (typeof own === 'string' && typeof cat === 'string' && own.trim() === cat.trim()) {
-        patch[ownKey] = null;
+        patch[key] = null;
       }
     }
     await api(`/products/${route.params.id}`, { method: 'PATCH', json: patch });
@@ -118,16 +148,25 @@ async function removeFetched() {
   }
 }
 
-async function addStock() {
-  if (adding.value) return;
+async function addStock(lot?: {
+  expiresOn?: string | null;
+  containerId?: string | null;
+  unit?: string;
+}) {
+  if (adding.value || busyLot.value) return;
   adding.value = true;
+  if (lot) busyLot.value = 'add';
   try {
-    await api('/stock/add', {
-      method: 'POST',
-      json: { productId: route.params.id, quantity: qty.value },
-    });
+    const body: Record<string, unknown> = {
+      productId: route.params.id,
+      quantity: lot ? 1 : qty.value,
+      unit: lot?.unit || data.value?.product?.unit,
+    };
+    if (lot?.expiresOn) body.expiresOn = lot.expiresOn;
+    if (lot?.containerId) body.containerId = lot.containerId;
+    await api('/stock/add', { method: 'POST', json: body });
     toast.value = t('app.addedStock', {
-      qty: qty.value,
+      qty: lot ? 1 : qty.value,
       name: data.value?.product?.name || '',
     });
     window.setTimeout(() => {
@@ -136,6 +175,7 @@ async function addStock() {
     await load();
   } finally {
     adding.value = false;
+    if (lot) busyLot.value = null;
   }
 }
 
@@ -170,6 +210,20 @@ async function onPhoto(e: Event) {
   if (!file) return;
   const blob = await resizeImage(file);
   await uploadMedia('product', String(route.params.id), blob);
+  await load();
+}
+
+async function setCover(mediaId: string) {
+  await api(`/media/product/${route.params.id}/cover`, {
+    method: 'POST',
+    json: { mediaId },
+  });
+  await load();
+}
+
+async function removePhoto(mediaId: string) {
+  if (!window.confirm(t('app.confirmDelete'))) return;
+  await api(`/media/${mediaId}`, { method: 'DELETE' });
   await load();
 }
 
@@ -243,6 +297,19 @@ async function pushQuery() {
         <div class="lot-actions">
           <button
             type="button"
+            :disabled="!!busyLot || adding"
+            @click="
+              addStock({
+                expiresOn: lot.expiresOn,
+                containerId: lot.containerId,
+                unit: lot.unit,
+              })
+            "
+          >
+            +1
+          </button>
+          <button
+            type="button"
             :disabled="busyLot === lot.id"
             @click="consume(lot.id, 'consume')"
           >
@@ -280,7 +347,7 @@ async function pushQuery() {
             +
           </button>
         </div>
-        <button class="primary" type="button" :disabled="adding" @click="addStock">
+        <button class="primary" type="button" :disabled="adding" @click="() => addStock()">
           {{ adding ? t('app.loading') : t('app.addStock') }}
         </button>
       </div>
@@ -305,11 +372,36 @@ async function pushQuery() {
     </section>
 
     <section class="card stack">
+      <strong>{{ t('app.location') }}</strong>
+      <label>
+        {{ t('app.defaultPlace') }}
+        <select v-model="defaultContainerId" @change="saveDefaultPlace">
+          <option value="">—</option>
+          <option v-for="c in containers" :key="c.id" :value="c.id">
+            {{ containerLabel(c) }}
+          </option>
+        </select>
+      </label>
+    </section>
+
+    <section class="card stack">
       <strong>{{ t('app.photos') }}</strong>
       <label>
         {{ t('app.takePhoto') }}
         <input type="file" accept="image/*" capture="environment" @change="onPhoto" />
       </label>
+      <div class="row">
+        <div v-for="m in media" :key="m.id" class="stack" style="width: 90px">
+          <img
+            class="thumb"
+            style="width: 90px; height: 90px"
+            :src="mediaUrl(m.id, 'card')"
+            alt=""
+          />
+          <button type="button" @click="setCover(m.id)">{{ t('app.cover') }}</button>
+          <button class="danger" type="button" @click="removePhoto(m.id)">{{ t('app.delete') }}</button>
+        </div>
+      </div>
     </section>
 
     <section v-if="data.product.barcode" class="card stack">

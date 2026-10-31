@@ -156,7 +156,12 @@ export class LocationsController {
 
   @Get('s/:code')
   @Auth()
-  async byCode(@Param('code') code: string) {
-    return serialize(await this.locations.findByPublicCode(code));
+  async byCode(@Req() req: AuthedRequest, @Param('code') code: string) {
+    return serialize(
+      await this.locations.findByPublicCode(scope(req), code, {
+        userId: req.user!.id,
+        isSuperAdmin: req.user!.isSuperAdmin,
+      }),
+    );
   }
 }

@@ -27,7 +27,7 @@ const props = defineProps<{
   reducedMotion?: boolean;
 }>();
 
-const emit = defineEmits<{ toggle: [] }>();
+const emit = defineEmits<{ toggle: []; addOne: [] }>();
 const { t } = useI18n();
 
 const disabled = computed(() => Boolean(props.busy || props.reducedMotion));
@@ -81,6 +81,15 @@ const frontStyle = computed(() =>
             <ProductFacts :product="product" variant="compact" />
           </div>
         </RouterLink>
+        <button
+          type="button"
+          class="to-buy-btn"
+          :disabled="busy"
+          :aria-label="t('app.addStock')"
+          @click.stop="emit('addOne')"
+        >
+          +1
+        </button>
         <button
           type="button"
           class="to-buy-btn"

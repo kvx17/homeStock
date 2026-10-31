@@ -80,7 +80,7 @@ export class CatalogService {
     const pageSize = Math.min(Math.max(limit, 1), 24);
     const url =
       `${OFF_SEARCH_URL}?q=${encodeURIComponent(q)}` +
-      `&page_size=${pageSize}&page=1&langs=sk,en&fields=${OFF_SEARCH_FIELDS}`;
+      `&page_size=${pageSize}&page=1&langs=en,sk&fields=${OFF_SEARCH_FIELDS}`;
     try {
       const res = await fetch(url, {
         headers: { 'User-Agent': this.userAgent() },
@@ -92,9 +92,9 @@ export class CatalogService {
       for (const row of data.hits ?? []) {
         const barcode = normalizeBarcode(String(row.code ?? ''));
         const name =
-          (row.product_name_sk as string) ||
+          (row.product_name_en as string) ||
           (row.product_name as string) ||
-          (row.product_name_en as string);
+          (row.product_name_sk as string);
         if (!barcode || !name) continue;
         const brands = row.brands;
         const brand = Array.isArray(brands)

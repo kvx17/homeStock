@@ -229,14 +229,19 @@ export class ShoppingService {
         checkedAt: null,
       });
       if (existing) continue;
+      const shortfall =
+        typeof (p as { shortfall?: number }).shortfall === 'number'
+          ? (p as { shortfall: number }).shortfall
+          : Math.max(0, p.minQuantity - ((p as { onHand?: number }).onHand ?? 0));
+      const quantity = Math.max(shortfall > 0 ? shortfall : 1, 0.01);
       created.push(
         await this.create(scope, {
           productId: p._id.toHexString(),
-          quantity: Math.max(1, p.minQuantity),
+          quantity,
           unit: p.unit,
         }),
       );
     }
-    return created;
+    return { created: created.length, items: created };
   }
 }

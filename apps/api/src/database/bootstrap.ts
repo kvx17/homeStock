@@ -138,7 +138,7 @@ async function seedSuperAdmin(c: ReturnType<typeof cols>): Promise<void> {
     name: env.firstHouseholdName,
     timezone: 'Europe/Bratislava',
     currency: 'EUR',
-    locale: 'sk',
+    locale: 'en',
     schemaVersion: SCHEMA_VERSION,
     createdAt: now,
     updatedAt: now,

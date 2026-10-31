@@ -44,7 +44,7 @@ export class AuthController {
 
   @Get('me')
   async me(@Req() req: AuthedRequest) {
-    return serialize(await this.auth.me(req.user!));
+    return serialize(await this.auth.me(req.user!, req.householdId ?? null));
   }
 
   @Post('switch-household')

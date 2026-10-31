@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api } from '../api';
+import BarcodeScanPanel from '../components/BarcodeScanPanel.vue';
 import ProductFacts from '../components/ProductFacts.vue';
 
 const { t } = useI18n();
@@ -12,6 +13,8 @@ const result = ref<any>(null);
 const error = ref('');
 const searching = ref(false);
 const adding = ref<string | null>(null);
+const cameraOn = ref(false);
+const searchInput = ref<HTMLInputElement | null>(null);
 let timer: number | undefined;
 
 watch(q, (value) => {
@@ -35,6 +38,19 @@ watch(q, (value) => {
     }
   }, 200);
 });
+
+function onScanned(raw: string) {
+  const code = raw.trim();
+  if (!code) return;
+  const match = code.match(/\/s\/([A-Z0-9]+)/i);
+  if (match) {
+    cameraOn.value = false;
+    void router.push(`/s/${match[1]}`);
+    return;
+  }
+  q.value = code;
+  cameraOn.value = false;
+}
 
 async function addFromCatalog(hit: { barcode: string; name: string; brand?: string }) {
   if (adding.value) return;
@@ -63,6 +79,10 @@ const emptyResult = () =>
   !result.value.items?.length &&
   !result.value.places?.length &&
   !result.value.shopping?.length;
+
+onMounted(() => {
+  searchInput.value?.focus();
+});
 </script>
 
 <template>
@@ -70,12 +90,30 @@ const emptyResult = () =>
     <h2 class="page-title page-heading-hidden">{{ t('app.search') }}</h2>
     <div class="row">
       <input
+        ref="searchInput"
         v-model="q"
         class="flex-1"
         :placeholder="t('app.searchFoodHint')"
         :aria-label="t('app.search')"
       />
+      <button
+        type="button"
+        class="icon-action"
+        :class="{ 'is-on': cameraOn }"
+        :aria-label="cameraOn ? t('app.stopCamera') : t('app.startCamera')"
+        :aria-pressed="cameraOn"
+        @click="cameraOn = !cameraOn"
+      >
+        <svg class="icon-action-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            fill="currentColor"
+            d="M9 4.5 10.2 6H14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V9a3 3 0 0 1 3-3h1.8L9 4.5zm1.5 5.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5zm0 1.5a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5zM18 8.25h2.25v1.5H18v-1.5z"
+          />
+        </svg>
+      </button>
     </div>
+
+    <BarcodeScanPanel v-model:active="cameraOn" @code="onScanned" />
 
     <p v-if="searching" class="muted">{{ t('app.searching') }}</p>
     <p v-if="error" class="error-text">{{ error }}</p>

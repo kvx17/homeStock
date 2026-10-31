@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { api } from '../api';
 import FoodSwipeRow, { type FoodProductRow } from '../components/FoodSwipeRow.vue';
 import ProductFacts from '../components/ProductFacts.vue';
+import { useAutofocusOn } from '../composables/useAutofocusOn';
 
 type ShoppingRow = {
   id: string;
@@ -36,6 +37,8 @@ const showMarket = ref(false);
 const marketName = ref('');
 const productName = ref('');
 const showProduct = ref(false);
+const productInput = useAutofocusOn(showProduct);
+const marketInput = useAutofocusOn(showMarket);
 const catalogHits = ref<CatalogHit[]>([]);
 const catalogSearching = ref(false);
 const savingProduct = ref(false);
@@ -132,6 +135,23 @@ async function toggleToBuy(product: FoodProductRow) {
   else await addToBuy(product);
 }
 
+async function addOneStock(product: FoodProductRow) {
+  if (busyId.value) return;
+  busyId.value = product.id;
+  try {
+    const body: Record<string, unknown> = {
+      productId: product.id,
+      quantity: 1,
+      unit: product.unit || 'piece',
+    };
+    if (product.nextExpiresOn) body.expiresOn = product.nextExpiresOn;
+    await api('/stock/add', { method: 'POST', json: body });
+    product.onHand = (product.onHand ?? 0) + 1;
+  } finally {
+    busyId.value = null;
+  }
+}
+
 async function createMarket() {
   await api('/markets', { method: 'POST', json: { name: marketName.value, kind: 'grocery' } });
   marketName.value = '';
@@ -167,8 +187,8 @@ async function searchProductApis() {
     );
     catalogHits.value = result.catalog ?? [];
     if (!catalogHits.value.length) {
-      // No UI hits — still let the API try enrich-on-create.
-      await saveProduct({ enrichFromCatalog: true });
+      // No hits — save the typed name without attaching a random catalog match.
+      await saveProduct({ enrichFromCatalog: false });
     }
   } catch (e) {
     createError.value = String(e);
@@ -280,6 +300,7 @@ async function saveFromCatalog(hit: CatalogHit) {
           :busy="busyId === p.id"
           :reduced-motion="reducedMotion"
           @toggle="toggleToBuy(p)"
+          @add-one="addOneStock(p)"
         />
         <div v-if="!products.length" class="muted">{{ t('app.empty') }}</div>
       </section>
@@ -326,7 +347,14 @@ async function saveFromCatalog(hit: CatalogHit) {
     <div v-if="showProduct" class="sheet" @click.self="closeCreateProduct">
       <form class="panel stack" @submit.prevent="searchProductApis">
         <h3>{{ t('app.createProduct') }}</h3>
-        <label>{{ t('app.name') }}<input v-model="productName" required :disabled="savingProduct" /></label>
+        <label
+          >{{ t('app.name')
+          }}<input
+            ref="productInput"
+            v-model="productName"
+            required
+            :disabled="savingProduct"
+        /></label>
         <p v-if="createError" class="error-text">{{ createError }}</p>
         <p v-if="catalogSearching" class="muted">{{ t('app.searching') }}</p>
 
@@ -382,7 +410,7 @@ async function saveFromCatalog(hit: CatalogHit) {
     <div v-if="showMarket" class="sheet" @click.self="showMarket = false">
       <form class="panel stack" @submit.prevent="createMarket">
         <h3>{{ t('app.createMarket') }}</h3>
-        <label>{{ t('app.name') }}<input v-model="marketName" required /></label>
+        <label>{{ t('app.name') }}<input ref="marketInput" v-model="marketName" required /></label>
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.save') }}</button>
           <button type="button" @click="showMarket = false">{{ t('app.cancel') }}</button>

@@ -1,5 +1,8 @@
-import { Inject, Body,
+import {
+  Inject,
+  Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -7,7 +10,8 @@ import { Inject, Body,
   Req,
   Res,
   UploadedFile,
-  UseInterceptors, } from '@nestjs/common';
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { memoryStorage } from 'multer';
@@ -83,6 +87,12 @@ export class MediaController {
     @Body(new ZodPipe(setCoverSchema)) body: { mediaId: string },
   ) {
     return this.media.setCover(scope(req), ownerType, ownerId, body.mediaId);
+  }
+
+  @Delete(':id')
+  @Auth()
+  async remove(@Req() req: AuthedRequest, @Param('id') id: string) {
+    return this.media.deleteMedia(scope(req), id);
   }
 
   @Get(':id/:variant')
