@@ -13,8 +13,10 @@ const users = ref<any[]>([]);
 const name = ref('');
 const adminLogin = ref('');
 const adminPassword = ref('');
+const adminLocale = ref<'sk' | 'en'>('en');
 const resetUserId = ref('');
 const tempPassword = ref('');
+const err = ref('');
 
 onMounted(async () => {
   if (!auth.user?.isSuperAdmin) {
@@ -26,17 +28,25 @@ onMounted(async () => {
 });
 
 async function createHousehold() {
-  await api('/admin/households', {
-    method: 'POST',
-    json: {
-      name: name.value,
-      adminLogin: adminLogin.value.trim() || undefined,
-      adminPassword: adminPassword.value || undefined,
-    },
-  });
-  name.value = '';
-  households.value = await api('/admin/households');
-  await auth.refresh();
+  err.value = '';
+  try {
+    await api('/admin/households', {
+      method: 'POST',
+      json: {
+        name: name.value,
+        adminLogin: adminLogin.value.trim(),
+        adminPassword: adminPassword.value || undefined,
+        locale: adminLocale.value,
+      },
+    });
+    name.value = '';
+    adminLogin.value = '';
+    adminPassword.value = '';
+    households.value = await api('/admin/households');
+    await auth.refresh();
+  } catch (e) {
+    err.value = e instanceof Error ? e.message : String(e);
+  }
 }
 
 async function resetPassword() {
@@ -53,9 +63,10 @@ async function resetPassword() {
     <h2 class="page-title">{{ t('app.admin') }}</h2>
     <section class="card stack">
       <strong>{{ t('app.createHousehold') }}</strong>
+      <p v-if="err" class="error-text">{{ err }}</p>
       <label>
         {{ t('app.name') }}
-        <input v-model="name" :placeholder="t('app.name')" />
+        <input v-model="name" :placeholder="t('app.name')" required />
       </label>
       <label>
         {{ t('app.emailOrUsername') }}
@@ -64,11 +75,19 @@ async function resetPassword() {
           :placeholder="t('app.emailOrUsername')"
           autocapitalize="none"
           spellcheck="false"
+          required
         />
       </label>
       <label>
         {{ t('app.password') }}
         <input v-model="adminPassword" type="password" :placeholder="t('app.password')" />
+      </label>
+      <label>
+        {{ t('app.language') }}
+        <select v-model="adminLocale">
+          <option value="en">English</option>
+          <option value="sk">Slovenčina</option>
+        </select>
       </label>
       <button class="primary" type="button" @click="createHousehold">{{ t('app.add') }}</button>
       <div v-for="h in households" :key="h.id">{{ h.name }}</div>

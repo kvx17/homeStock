@@ -165,6 +165,26 @@ export class ShoppingService {
     return res;
   }
 
+  async update(
+    scope: HouseholdScope,
+    id: ObjectId,
+    input: { quantity?: number; marketId?: string | null; label?: string },
+  ) {
+    const set: Record<string, unknown> = { updatedAt: new Date() };
+    if (input.quantity !== undefined) set.quantity = input.quantity;
+    if (input.label !== undefined) set.label = input.label;
+    if (input.marketId !== undefined) {
+      set.marketId = input.marketId ? new ObjectId(input.marketId) : null;
+    }
+    const res = await this.c().shoppingItems.findOneAndUpdate(
+      { _id: id, householdId: scope.householdId },
+      { $set: set },
+      { returnDocument: 'after' },
+    );
+    if (!res) notFound('Shopping item');
+    return res;
+  }
+
   async remove(scope: HouseholdScope, id: ObjectId) {
     const res = await this.c().shoppingItems.deleteOne({
       _id: id,
@@ -179,7 +199,7 @@ export class ShoppingService {
     id: ObjectId,
     input: {
       quantity?: number;
-      containerId?: string;
+      containerId?: string | null;
       expiresOn?: string;
       marketId?: string;
       priceCents?: number;
@@ -229,14 +249,19 @@ export class ShoppingService {
         checkedAt: null,
       });
       if (existing) continue;
+      const shortfall =
+        typeof (p as { shortfall?: number }).shortfall === 'number'
+          ? (p as { shortfall: number }).shortfall
+          : Math.max(0, p.minQuantity - ((p as { onHand?: number }).onHand ?? 0));
+      const quantity = Math.max(shortfall > 0 ? shortfall : 1, 0.01);
       created.push(
         await this.create(scope, {
           productId: p._id.toHexString(),
-          quantity: Math.max(1, p.minQuantity),
+          quantity,
           unit: p.unit,
         }),
       );
     }
-    return created;
+    return { created: created.length, items: created };
   }
 }

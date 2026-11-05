@@ -130,10 +130,11 @@ export class AuthService {
     };
   }
 
-  async me(user: AuthUser) {
+  async me(user: AuthUser, activeHouseholdId?: ObjectId | null) {
     return {
       user,
       households: await this.listHouseholdsForUser(user.id, user.isSuperAdmin),
+      activeHouseholdId: activeHouseholdId?.toHexString() ?? null,
     };
   }
 

@@ -17,7 +17,7 @@ import {
 import { ZodPipe } from '../common/zod.pipe';
 import { serialize } from '../common/serialize';
 import { toObjectId } from '../common/ids';
-import { Auth } from '../auth/guards';
+import { Auth, RequireScopes } from '../auth/guards';
 import type { AuthedRequest } from '../auth/auth.types';
 import type { HouseholdScope } from '../database/types';
 import { LocationsService } from './locations.service';
@@ -37,6 +37,7 @@ export class LocationsController {
 
   @Get('rooms')
   @Auth()
+  @RequireScopes('read')
   async listRooms(@Req() req: AuthedRequest) {
     return serialize(await this.locations.listRooms(scope(req)));
   }
@@ -70,6 +71,7 @@ export class LocationsController {
 
   @Get('containers')
   @Auth()
+  @RequireScopes('read')
   async listContainers(
     @Req() req: AuthedRequest,
     @Query('parentId') parentId?: string,
@@ -86,12 +88,14 @@ export class LocationsController {
 
   @Get('containers/:id')
   @Auth()
+  @RequireScopes('read')
   async getContainer(@Req() req: AuthedRequest, @Param('id') id: string) {
     return serialize(await this.locations.getContainer(scope(req), toObjectId(id)));
   }
 
   @Get('containers/:id/breadcrumb')
   @Auth()
+  @RequireScopes('read')
   async breadcrumb(@Req() req: AuthedRequest, @Param('id') id: string) {
     return serialize(await this.locations.breadcrumb(scope(req), toObjectId(id)));
   }
@@ -150,13 +154,19 @@ export class LocationsController {
 
   @Get('graph')
   @Auth()
+  @RequireScopes('read')
   async graph(@Req() req: AuthedRequest) {
     return serialize(await this.locations.graphData(scope(req)));
   }
 
   @Get('s/:code')
   @Auth()
-  async byCode(@Param('code') code: string) {
-    return serialize(await this.locations.findByPublicCode(code));
+  async byCode(@Req() req: AuthedRequest, @Param('code') code: string) {
+    return serialize(
+      await this.locations.findByPublicCode(scope(req), code, {
+        userId: req.user!.id,
+        isSuperAdmin: req.user!.isSuperAdmin,
+      }),
+    );
   }
 }

@@ -268,6 +268,54 @@ export class MediaService {
     }
   }
 
+  async deleteMedia(scope: HouseholdScope, mediaId: string) {
+    const media = await this.c().media.findOne({
+      _id: new ObjectId(mediaId),
+      householdId: scope.householdId,
+    });
+    if (!media) notFound('Media');
+    if (media!.ownerType === 'catalog') forbidden();
+
+    if (/^[a-f0-9]+$/i.test(media!.storageKey)) {
+      const stillUsed = await this.c().media.countDocuments({
+        storageKey: media!.storageKey,
+        _id: { $ne: media!._id },
+      });
+      if (stillUsed === 0) {
+        for (const variant of ['original', 'card', 'thumb'] as const) {
+          await fs
+            .unlink(path.join(env.uploadDir, variant, `${media!.storageKey}.jpg`))
+            .catch(() => {});
+        }
+      }
+    }
+
+    await this.c().media.deleteOne({ _id: media!._id, householdId: scope.householdId });
+
+    if (media!.ownerType === 'product' || media!.ownerType === 'item') {
+      const nextCover = await this.c().media.findOne({
+        householdId: scope.householdId,
+        ownerType: media!.ownerType,
+        ownerId: media!.ownerId,
+      });
+      const coverUpdate = {
+        $set: { coverMediaId: nextCover?._id ?? null, updatedAt: new Date() },
+      };
+      if (media!.ownerType === 'product') {
+        await this.c().products.updateOne(
+          { _id: media!.ownerId, householdId: scope.householdId, coverMediaId: media!._id },
+          coverUpdate,
+        );
+      } else {
+        await this.c().items.updateOne(
+          { _id: media!.ownerId, householdId: scope.householdId, coverMediaId: media!._id },
+          coverUpdate,
+        );
+      }
+    }
+    return { ok: true };
+  }
+
   /**
    * Re-use an existing catalog image file as a product/item cover (same storageKey).
    * Returns the new media id, or null if the key is unknown.

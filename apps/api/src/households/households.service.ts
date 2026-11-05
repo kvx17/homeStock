@@ -9,8 +9,8 @@ import {
 } from '@homestock/shared';
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
-import { hashPassword, hashToken, newSessionToken } from '../common/crypto';
-import { conflict, forbidden, notFound } from '../common/errors';
+import { hashPassword, hashToken, newSessionToken, verifyPassword } from '../common/crypto';
+import { conflict, forbidden, notFound, unauthorized } from '../common/errors';
 import type { AuthUser } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import type { MembershipRole, UserDoc } from '../database/types';
@@ -41,7 +41,7 @@ export class HouseholdsService {
       name: string;
       timezone?: string;
       locale?: 'sk' | 'en';
-      adminLogin?: AccountIdentity;
+      adminLogin: AccountIdentity;
       adminDisplayName?: string;
       adminPassword?: string;
     },
@@ -54,45 +54,43 @@ export class HouseholdsService {
       name: input.name,
       timezone: input.timezone ?? 'Europe/Bratislava',
       currency: 'EUR',
-      locale: input.locale ?? 'sk',
+      locale: input.locale ?? 'en',
       schemaVersion: SCHEMA_VERSION,
       createdAt: now,
       updatedAt: now,
     });
 
     let adminId = actor.id;
-    if (input.adminLogin) {
-      let user = await this.c().users.findOne(accountFields(input.adminLogin));
-      if (!user) {
-        if (!input.adminPassword) conflict('adminPassword required for new user');
-        adminId = new ObjectId();
-        await this.insertUser({
-          _id: adminId,
-          ...accountFields(input.adminLogin),
-          passwordHash: await hashPassword(input.adminPassword!),
-          displayName: input.adminDisplayName ?? defaultDisplayName(input.adminLogin),
-          isSuperAdmin: false,
-          mustChangePassword: true,
-          createdAt: now,
-          updatedAt: now,
-        });
-      } else {
-        adminId = user._id;
-      }
-      await this.c().memberships.updateOne(
-        { userId: adminId, householdId },
-        {
-          $setOnInsert: {
-            _id: new ObjectId(),
-            userId: adminId,
-            householdId,
-            role: 'admin' as MembershipRole,
-            createdAt: now,
-          },
-        },
-        { upsert: true },
-      );
+    let user = await this.c().users.findOne(accountFields(input.adminLogin));
+    if (!user) {
+      if (!input.adminPassword) conflict('adminPassword required for new user');
+      adminId = new ObjectId();
+      await this.insertUser({
+        _id: adminId,
+        ...accountFields(input.adminLogin),
+        passwordHash: await hashPassword(input.adminPassword!),
+        displayName: input.adminDisplayName ?? defaultDisplayName(input.adminLogin),
+        isSuperAdmin: false,
+        mustChangePassword: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } else {
+      adminId = user._id;
     }
+    await this.c().memberships.updateOne(
+      { userId: adminId, householdId },
+      {
+        $setOnInsert: {
+          _id: new ObjectId(),
+          userId: adminId,
+          householdId,
+          role: 'admin' as MembershipRole,
+          createdAt: now,
+        },
+      },
+      { upsert: true },
+    );
 
     await this.c().markets.insertMany(
       MARKET_PRESETS.map((p) => ({
@@ -193,11 +191,9 @@ export class HouseholdsService {
       });
       user = (await this.c().users.findOne({ _id: userId }))!;
     } else {
-      // Existing user joining — verify they set password only if new; still add membership
-      await this.c().users.updateOne(
-        { _id: user._id },
-        { $set: { displayName: input.displayName, updatedAt: now } },
-      );
+      // Existing account: prove password; never overwrite their display name.
+      const ok = await verifyPassword(user.passwordHash, input.password);
+      if (!ok) unauthorized('Invalid email, username, or password');
     }
 
     await this.c().memberships.updateOne(
@@ -225,6 +221,44 @@ export class HouseholdsService {
     return { ok: true, householdId: invite!.householdId.toHexString() };
   }
 
+  async listInvites(actor: AuthUser, householdId: ObjectId) {
+    await this.assertHouseholdAdmin(actor, householdId);
+    const now = new Date();
+    const invites = await this.c()
+      .invites.find({
+        householdId,
+        redeemedAt: { $in: [null, undefined] },
+        expiresAt: { $gt: now },
+      })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return invites.map((inv) => ({
+      id: inv._id.toHexString(),
+      login: accountLabel(inviteIdentity(inv)),
+      role: inv.role,
+      expiresAt: inv.expiresAt,
+      createdAt: inv.createdAt,
+    }));
+  }
+
+  async revokeInvite(actor: AuthUser, householdId: ObjectId, inviteId: ObjectId) {
+    await this.assertHouseholdAdmin(actor, householdId);
+    const res = await this.c().invites.deleteOne({
+      _id: inviteId,
+      householdId,
+      redeemedAt: { $in: [null, undefined] },
+    });
+    if (!res.deletedCount) notFound('Invite');
+    await this.audit.log({
+      actorId: actor.id,
+      action: 'invite.revoke',
+      householdId,
+      targetType: 'invite',
+      targetId: inviteId.toHexString(),
+    });
+    return { ok: true };
+  }
+
   async listMembers(householdId: ObjectId) {
     const memberships = await this.c().memberships.find({ householdId }).toArray();
     const users = await this.c()
@@ -247,8 +281,8 @@ export class HouseholdsService {
     householdId: ObjectId,
     input: {
       login: AccountIdentity;
-      displayName: string;
-      password: string;
+      displayName?: string;
+      password?: string;
       role: MembershipRole;
       mustChangePassword?: boolean;
     },
@@ -269,17 +303,16 @@ export class HouseholdsService {
         householdId,
       });
       if (existing) conflict('User is already a member of this household');
-      await this.c().users.updateOne(
-        { _id: user._id },
-        { $set: { displayName: input.displayName, updatedAt: now } },
-      );
+      // Existing account: membership only — keep their display name and password.
     } else {
+      if (!input.password) conflict('Password required for new user');
+      if (!input.displayName?.trim()) conflict('Display name required for new user');
       const userId = new ObjectId();
       await this.insertUser({
         _id: userId,
         ...accountFields(input.login),
-        passwordHash: await hashPassword(input.password),
-        displayName: input.displayName,
+        passwordHash: await hashPassword(input.password!),
+        displayName: input.displayName!,
         isSuperAdmin: false,
         mustChangePassword: input.mustChangePassword ?? true,
         createdAt: now,
@@ -310,11 +343,94 @@ export class HouseholdsService {
       userId: user!._id.toHexString(),
       email: user!.email,
       username: user!.username,
-      displayName: input.displayName,
+      displayName: user!.displayName,
       role: input.role,
       created,
       mustChangePassword: created ? (input.mustChangePassword ?? true) : false,
     };
+  }
+
+  async updateMember(
+    actor: AuthUser,
+    householdId: ObjectId,
+    targetUserId: ObjectId,
+    role: MembershipRole,
+  ) {
+    await this.assertHouseholdAdmin(actor, householdId);
+    const target = await this.c().memberships.findOne({ userId: targetUserId, householdId });
+    if (!target) notFound('Member');
+
+    if (target.role === 'admin' && role !== 'admin') {
+      await this.assertNotLastAdmin(householdId, targetUserId);
+    }
+
+    await this.c().memberships.updateOne(
+      { userId: targetUserId, householdId },
+      { $set: { role } },
+    );
+    await this.audit.log({
+      actorId: actor.id,
+      action: 'member.update',
+      householdId,
+      targetType: 'user',
+      targetId: targetUserId.toHexString(),
+      meta: { role },
+    });
+    return this.listMembers(householdId).then((list) =>
+      list.find((m) => m.userId === targetUserId.toHexString()),
+    );
+  }
+
+  async removeMember(actor: AuthUser, householdId: ObjectId, targetUserId: ObjectId) {
+    const isSelf = actor.id.equals(targetUserId);
+    if (!isSelf) {
+      await this.assertHouseholdAdmin(actor, householdId);
+    } else {
+      // Self-leave: must be a member of this household (or super-admin acting in it).
+      const selfMembership = await this.c().memberships.findOne({
+        userId: actor.id,
+        householdId,
+      });
+      if (!selfMembership && !actor.isSuperAdmin) forbidden();
+    }
+
+    const target = await this.c().memberships.findOne({ userId: targetUserId, householdId });
+    if (!target) notFound('Member');
+    if (target.role === 'admin') {
+      await this.assertNotLastAdmin(householdId, targetUserId);
+    }
+
+    await this.c().memberships.deleteOne({ userId: targetUserId, householdId });
+    await this.c().sessions.deleteMany({
+      userId: targetUserId,
+      activeHouseholdId: householdId,
+    });
+    await this.audit.log({
+      actorId: actor.id,
+      action: isSelf ? 'member.leave' : 'member.remove',
+      householdId,
+      targetType: 'user',
+      targetId: targetUserId.toHexString(),
+    });
+    return { ok: true };
+  }
+
+  private async assertHouseholdAdmin(actor: AuthUser, householdId: ObjectId) {
+    if (actor.isSuperAdmin) return;
+    const membership = await this.c().memberships.findOne({
+      userId: actor.id,
+      householdId,
+    });
+    if (membership?.role !== 'admin') forbidden();
+  }
+
+  private async assertNotLastAdmin(householdId: ObjectId, excludeUserId: ObjectId) {
+    const otherAdmins = await this.c().memberships.countDocuments({
+      householdId,
+      role: 'admin',
+      userId: { $ne: excludeUserId },
+    });
+    if (otherAdmins === 0) conflict('Cannot remove or demote the last household admin');
   }
 
   private async insertUser(doc: UserDoc): Promise<void> {
@@ -332,5 +448,30 @@ export class HouseholdsService {
     const h = await this.c().households.findOne({ _id: householdId });
     if (!h) notFound('Household');
     return h;
+  }
+
+  async update(
+    actor: AuthUser,
+    householdId: ObjectId,
+    input: { name?: string; timezone?: string; locale?: 'sk' | 'en' },
+  ) {
+    await this.assertHouseholdAdmin(actor, householdId);
+    const set: Record<string, unknown> = { updatedAt: new Date() };
+    if (input.name !== undefined) set.name = input.name;
+    if (input.timezone !== undefined) set.timezone = input.timezone;
+    if (input.locale !== undefined) set.locale = input.locale;
+    const res = await this.c().households.findOneAndUpdate(
+      { _id: householdId },
+      { $set: set },
+      { returnDocument: 'after' },
+    );
+    if (!res) notFound('Household');
+    await this.audit.log({
+      actorId: actor.id,
+      action: 'household.update',
+      householdId,
+      meta: input,
+    });
+    return res;
   }
 }

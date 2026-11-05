@@ -34,19 +34,26 @@ export const useAuthStore = defineStore('auth', () => {
       const data = await api<{
         user: AuthUser;
         households: HouseholdInfo[];
+        activeHouseholdId: string | null;
       }>('/auth/me');
       user.value = data.user;
       households.value = data.households;
-      if (!activeHouseholdId.value && data.households[0]) {
+      if (data.activeHouseholdId) {
+        activeHouseholdId.value = data.activeHouseholdId;
+      } else if (data.households[0]) {
+        // Session has no active household yet — pick the first without overwriting later.
         activeHouseholdId.value = data.households[0].id;
         await api('/auth/switch-household', {
           method: 'POST',
           json: { householdId: data.households[0].id },
         });
+      } else {
+        activeHouseholdId.value = null;
       }
     } catch {
       user.value = null;
       households.value = [];
+      activeHouseholdId.value = null;
     } finally {
       loaded.value = true;
     }

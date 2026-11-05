@@ -3,12 +3,24 @@ import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
+import ExpiryChips from '../components/ExpiryChips.vue';
+import PlacePicker from '../components/PlacePicker.vue';
 import ProductFacts, { type ProductFactPatch } from '../components/ProductFacts.vue';
+import { useRecentContainers } from '../composables/useRecentContainers';
 
 const route = useRoute();
 const { t } = useI18n();
+const { recentIds, remember } = useRecentContainers();
 const data = ref<any>(null);
 const prices = ref<any[]>([]);
+const movements = ref<any[]>([]);
+const media = ref<any[]>([]);
+const containers = ref<any[]>([]);
+const rooms = ref<any[]>([]);
+const markets = ref<any[]>([]);
+const defaultContainerId = ref('');
+const selectedMarketIds = ref<string[]>([]);
+const savingMarkets = ref(false);
 const qty = ref(1);
 const queryText = ref('');
 const querying = ref(false);
@@ -23,16 +35,124 @@ const nameError = ref('');
 const nameBusy = ref(false);
 const removingFetched = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
+/** Per-lot draft fields for expiry / place edits. */
+const lotDrafts = ref<Record<string, { expiresOn: string; containerId: string }>>({});
+
+function containerLabel(c: any): string {
+  const room = rooms.value.find((r) => r.id === c.roomId);
+  const byId = new Map(containers.value.map((x) => [x.id, x]));
+  const parts: string[] = [];
+  if (room) parts.push(room.name);
+  for (const aid of c.ancestorIds || []) {
+    const a = byId.get(aid);
+    if (a) parts.push(a.name);
+  }
+  parts.push(c.name);
+  return parts.join(' / ');
+}
+
+function syncLotDrafts() {
+  const next: Record<string, { expiresOn: string; containerId: string }> = {};
+  for (const lot of data.value?.lots ?? []) {
+    next[lot.id] = {
+      expiresOn: lot.expiresOn || '',
+      containerId: lot.containerId || '',
+    };
+  }
+  lotDrafts.value = next;
+}
+
+function movementLabel(m: { type: string; delta: number; unit: string }) {
+  const sign = m.delta > 0 ? '+' : '';
+  return `${m.type}: ${sign}${m.delta} ${m.unit}`;
+}
+
+function movementWhen(m: { createdAt?: string }) {
+  if (!m.createdAt) return '';
+  try {
+    return new Date(m.createdAt).toLocaleString();
+  } catch {
+    return String(m.createdAt);
+  }
+}
 
 async function load() {
   data.value = await api(`/products/${route.params.id}`);
   prices.value = await api(`/products/${route.params.id}/prices`);
+  movements.value = await api(`/products/${route.params.id}/movements?limit=8`);
+  media.value = await api(`/media?ownerType=product&ownerId=${route.params.id}`);
+  containers.value = await api('/containers');
+  rooms.value = await api('/rooms');
+  markets.value = await api('/markets');
+  defaultContainerId.value = data.value?.product?.defaultContainerId || '';
+  selectedMarketIds.value = [...(data.value?.product?.marketIds ?? [])];
+  syncLotDrafts();
   if (!queryText.value && data.value?.product?.name) {
     queryText.value = data.value.product.name;
   }
 }
 onMounted(load);
 watch(() => route.params.id, load);
+
+async function saveLot(lotId: string) {
+  const draft = lotDrafts.value[lotId];
+  const lot = data.value?.lots?.find((l: any) => l.id === lotId);
+  if (!draft || !lot || busyLot.value) return;
+  const nextExpires = draft.expiresOn || null;
+  const nextContainer = draft.containerId || null;
+  const sameExpires = (lot.expiresOn || null) === nextExpires;
+  const sameContainer = (lot.containerId || null) === nextContainer;
+  if (sameExpires && sameContainer) return;
+  busyLot.value = lotId;
+  try {
+    await api(`/stock/lots/${lotId}`, {
+      method: 'PATCH',
+      json: { expiresOn: nextExpires, containerId: nextContainer },
+    });
+    remember(nextContainer);
+    await load();
+  } catch (e) {
+    toast.value = e instanceof Error ? e.message : String(e);
+    window.setTimeout(() => {
+      toast.value = '';
+    }, 3500);
+    syncLotDrafts();
+  } finally {
+    busyLot.value = null;
+  }
+}
+
+async function saveDefaultPlace() {
+  await api(`/products/${route.params.id}`, {
+    method: 'PATCH',
+    json: { defaultContainerId: defaultContainerId.value || null },
+  });
+  await load();
+}
+
+async function toggleMarket(marketId: string) {
+  if (savingMarkets.value) return;
+  const next = selectedMarketIds.value.includes(marketId)
+    ? selectedMarketIds.value.filter((id) => id !== marketId)
+    : [...selectedMarketIds.value, marketId];
+  selectedMarketIds.value = next;
+  savingMarkets.value = true;
+  try {
+    await api(`/products/${route.params.id}`, {
+      method: 'PATCH',
+      json: { marketIds: next },
+    });
+    if (data.value?.product) data.value.product.marketIds = next;
+  } catch (e) {
+    selectedMarketIds.value = [...(data.value?.product?.marketIds ?? [])];
+    toast.value = e instanceof Error ? e.message : String(e);
+    window.setTimeout(() => {
+      toast.value = '';
+    }, 3500);
+  } finally {
+    savingMarkets.value = false;
+  }
+}
 
 async function saveFacts(patch: ProductFactPatch) {
   await api(`/products/${route.params.id}`, {
@@ -99,12 +219,13 @@ async function removeFetched() {
       ['ingredientsText', 'ingredientsText'],
     ];
     for (const [ownKey, catKey] of pairs) {
+      const key = String(ownKey);
       const own = product[ownKey];
       const cat = catalog[catKey];
       if (own == null || own === '') {
-        patch[ownKey] = null;
+        patch[key] = null;
       } else if (typeof own === 'string' && typeof cat === 'string' && own.trim() === cat.trim()) {
-        patch[ownKey] = null;
+        patch[key] = null;
       }
     }
     await api(`/products/${route.params.id}`, { method: 'PATCH', json: patch });
@@ -118,16 +239,25 @@ async function removeFetched() {
   }
 }
 
-async function addStock() {
-  if (adding.value) return;
+async function addStock(lot?: {
+  expiresOn?: string | null;
+  containerId?: string | null;
+  unit?: string;
+}) {
+  if (adding.value || busyLot.value) return;
   adding.value = true;
+  if (lot) busyLot.value = 'add';
   try {
-    await api('/stock/add', {
-      method: 'POST',
-      json: { productId: route.params.id, quantity: qty.value },
-    });
+    const body: Record<string, unknown> = {
+      productId: route.params.id,
+      quantity: lot ? 1 : qty.value,
+      unit: lot?.unit || data.value?.product?.unit,
+    };
+    if (lot?.expiresOn) body.expiresOn = lot.expiresOn;
+    if (lot?.containerId) body.containerId = lot.containerId;
+    await api('/stock/add', { method: 'POST', json: body });
     toast.value = t('app.addedStock', {
-      qty: qty.value,
+      qty: lot ? 1 : qty.value,
       name: data.value?.product?.name || '',
     });
     window.setTimeout(() => {
@@ -136,6 +266,7 @@ async function addStock() {
     await load();
   } finally {
     adding.value = false;
+    if (lot) busyLot.value = null;
   }
 }
 
@@ -170,6 +301,20 @@ async function onPhoto(e: Event) {
   if (!file) return;
   const blob = await resizeImage(file);
   await uploadMedia('product', String(route.params.id), blob);
+  await load();
+}
+
+async function setCover(mediaId: string) {
+  await api(`/media/product/${route.params.id}/cover`, {
+    method: 'POST',
+    json: { mediaId },
+  });
+  await load();
+}
+
+async function removePhoto(mediaId: string) {
+  if (!window.confirm(t('app.confirmDelete'))) return;
+  await api(`/media/${mediaId}`, { method: 'DELETE' });
   await load();
 }
 
@@ -234,13 +379,66 @@ async function pushQuery() {
       <div v-for="lot in data.lots" :key="lot.id" class="stack" style="gap: 0.4rem">
         <div class="row">
           <span>× {{ lot.quantity }} {{ lot.unit }}</span>
-          <span v-if="lot.expiresOn" class="badge">{{ lot.expiresOn }}</span>
           <span v-if="lot.openedOn" class="muted">{{ lot.openedOn }}</span>
         </div>
-        <div v-if="lot.roomName || lot.containerName" class="muted" style="font-size: 0.85rem">
+        <RouterLink
+          v-if="lot.containerId"
+          class="muted"
+          style="font-size: 0.85rem"
+          :to="`/house/containers/${lot.containerId}`"
+        >
+          {{ [lot.roomName, lot.containerName].filter(Boolean).join(' · ') || t('app.location') }}
+        </RouterLink>
+        <div v-else-if="lot.roomName || lot.containerName" class="muted" style="font-size: 0.85rem">
           {{ [lot.roomName, lot.containerName].filter(Boolean).join(' · ') }}
         </div>
+        <label v-if="lotDrafts[lot.id]">
+          {{ t('app.expiry') }}
+          <input
+            v-model="lotDrafts[lot.id].expiresOn"
+            type="date"
+            :disabled="busyLot === lot.id"
+            @change="saveLot(lot.id)"
+          />
+          <ExpiryChips
+            :model-value="lotDrafts[lot.id].expiresOn"
+            @update:model-value="
+              (v) => {
+                lotDrafts[lot.id].expiresOn = v;
+                void saveLot(lot.id);
+              }
+            "
+          />
+        </label>
+        <label v-if="lotDrafts[lot.id]">
+          {{ t('app.location') }}
+          <PlacePicker
+            :model-value="lotDrafts[lot.id].containerId"
+            :containers="containers"
+            :rooms="rooms"
+            :recent-ids="recentIds"
+            @update:model-value="
+              (v) => {
+                lotDrafts[lot.id].containerId = v;
+                void saveLot(lot.id);
+              }
+            "
+          />
+        </label>
         <div class="lot-actions">
+          <button
+            type="button"
+            :disabled="!!busyLot || adding"
+            @click="
+              addStock({
+                expiresOn: lot.expiresOn,
+                containerId: lot.containerId,
+                unit: lot.unit,
+              })
+            "
+          >
+            +1
+          </button>
           <button
             type="button"
             :disabled="busyLot === lot.id"
@@ -280,9 +478,16 @@ async function pushQuery() {
             +
           </button>
         </div>
-        <button class="primary" type="button" :disabled="adding" @click="addStock">
+        <button class="primary" type="button" :disabled="adding" @click="() => addStock()">
           {{ adding ? t('app.loading') : t('app.addStock') }}
         </button>
+      </div>
+      <div v-if="movements.length" class="stack" style="margin-top: 0.75rem; gap: 0.25rem">
+        <strong>{{ t('app.recentMovements') }}</strong>
+        <div v-for="m in movements" :key="m.id" class="row muted" style="font-size: 0.85rem">
+          <span class="flex-1">{{ movementLabel(m) }}</span>
+          <span>{{ movementWhen(m) }}</span>
+        </div>
       </div>
     </section>
 
@@ -305,11 +510,57 @@ async function pushQuery() {
     </section>
 
     <section class="card stack">
+      <strong>{{ t('app.location') }}</strong>
+      <label>
+        {{ t('app.defaultPlace') }}
+        <select v-model="defaultContainerId" @change="saveDefaultPlace">
+          <option value="">—</option>
+          <option v-for="c in containers" :key="c.id" :value="c.id">
+            {{ containerLabel(c) }}
+          </option>
+        </select>
+      </label>
+    </section>
+
+    <section class="card stack">
+      <strong>{{ t('app.markets') }}</strong>
+      <p class="muted fine">{{ t('app.productMarketsHint') }}</p>
+      <div class="market-chips" role="group" :aria-label="t('app.markets')">
+        <button
+          v-for="m in markets.filter((x) => x.active)"
+          :key="m.id"
+          type="button"
+          :class="{ 'is-active': selectedMarketIds.includes(m.id) }"
+          :aria-pressed="selectedMarketIds.includes(m.id)"
+          :disabled="savingMarkets"
+          @click="toggleMarket(m.id)"
+        >
+          {{ m.name }}
+        </button>
+        <span v-if="!markets.filter((x) => x.active).length" class="muted">{{
+          t('app.empty')
+        }}</span>
+      </div>
+    </section>
+
+    <section class="card stack">
       <strong>{{ t('app.photos') }}</strong>
       <label>
         {{ t('app.takePhoto') }}
         <input type="file" accept="image/*" capture="environment" @change="onPhoto" />
       </label>
+      <div class="row">
+        <div v-for="m in media" :key="m.id" class="stack" style="width: 90px">
+          <img
+            class="thumb"
+            style="width: 90px; height: 90px"
+            :src="mediaUrl(m.id, 'card')"
+            alt=""
+          />
+          <button type="button" @click="setCover(m.id)">{{ t('app.cover') }}</button>
+          <button class="danger" type="button" @click="removePhoto(m.id)">{{ t('app.delete') }}</button>
+        </div>
+      </div>
     </section>
 
     <section v-if="data.product.barcode" class="card stack">

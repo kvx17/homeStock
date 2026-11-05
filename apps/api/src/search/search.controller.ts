@@ -2,7 +2,7 @@ import { Inject, Controller, Get, Query, Req } from '@nestjs/common';
 import { searchQuerySchema } from '@homestock/shared';
 import { ZodPipe } from '../common/zod.pipe';
 import { serialize } from '../common/serialize';
-import { Auth } from '../auth/guards';
+import { Auth, RequireScopes } from '../auth/guards';
 import type { AuthedRequest } from '../auth/auth.types';
 import { SearchService } from './search.service';
 
@@ -13,6 +13,7 @@ export class SearchController {
 
   @Get()
   @Auth()
+  @RequireScopes('read')
   async searchAll(
     @Req() req: AuthedRequest,
     @Query(new ZodPipe(searchQuerySchema)) query: { q: string },

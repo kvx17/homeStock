@@ -29,7 +29,14 @@ export class ProductsService {
       this.c().products.find({ householdId: scope.householdId }).sort({ name: 1 }).toArray(),
       this.c()
         .stockLots.find({ householdId: scope.householdId, quantity: { $gt: 0 } })
-        .project({ productId: 1, containerId: 1, quantity: 1, unit: 1, expiresOn: 1 })
+        .project({
+          productId: 1,
+          containerId: 1,
+          quantity: 1,
+          unit: 1,
+          expiresOn: 1,
+          createdAt: 1,
+        })
         .toArray(),
       this.c()
         .shoppingItems.find({
@@ -62,17 +69,26 @@ export class ProductsService {
       return null;
     };
 
+    type SoonestLot = {
+      id: string;
+      quantity: number;
+      unit: StockUnit;
+      expiresOn: string | null;
+      containerId: string | null;
+      createdAt: Date;
+    };
     type StockAgg = {
       onHand: number;
       nextExpiresOn: string | null;
       rooms: Set<string>;
+      soonestLot: SoonestLot | null;
     };
     const byProduct = new Map<string, StockAgg>();
     for (const lot of lots) {
       const key = lot.productId.toHexString();
       let agg = byProduct.get(key);
       if (!agg) {
-        agg = { onHand: 0, nextExpiresOn: null, rooms: new Set() };
+        agg = { onHand: 0, nextExpiresOn: null, rooms: new Set(), soonestLot: null };
         byProduct.set(key, agg);
       }
       agg.onHand += lot.quantity;
@@ -81,6 +97,25 @@ export class ProductsService {
       }
       const room = roomForContainer(lot.containerId);
       if (room) agg.rooms.add(room);
+
+      const candidate: SoonestLot = {
+        id: lot._id.toHexString(),
+        quantity: lot.quantity,
+        unit: lot.unit,
+        expiresOn: lot.expiresOn ?? null,
+        containerId: lot.containerId ? lot.containerId.toHexString() : null,
+        createdAt: lot.createdAt,
+      };
+      const cur = agg.soonestLot;
+      if (!cur) {
+        agg.soonestLot = candidate;
+      } else if (candidate.expiresOn && cur.expiresOn) {
+        if (candidate.expiresOn < cur.expiresOn) agg.soonestLot = candidate;
+      } else if (candidate.expiresOn && !cur.expiresOn) {
+        agg.soonestLot = candidate;
+      } else if (!candidate.expiresOn && !cur.expiresOn) {
+        if (candidate.createdAt < cur.createdAt) agg.soonestLot = candidate;
+      }
     }
 
     const shoppingByProduct = new Map<string, ObjectId>();
@@ -92,12 +127,23 @@ export class ProductsService {
     return products.map((p) => {
       const key = p._id.toHexString();
       const agg = byProduct.get(key);
+      const soonest = agg?.soonestLot;
       return {
         ...p,
+        marketIds: p.marketIds ?? [],
         onHand: agg?.onHand ?? 0,
         nextExpiresOn: agg?.nextExpiresOn ?? null,
         rooms: agg ? [...agg.rooms] : [],
         shoppingItemId: shoppingByProduct.get(key)?.toHexString() ?? null,
+        soonestLot: soonest
+          ? {
+              id: soonest.id,
+              quantity: soonest.quantity,
+              unit: soonest.unit,
+              expiresOn: soonest.expiresOn,
+              containerId: soonest.containerId,
+            }
+          : null,
       };
     });
   }
@@ -193,7 +239,7 @@ export class ProductsService {
     });
 
     return {
-      product: doc,
+      product: { ...doc!, marketIds: doc!.marketIds ?? [] },
       catalog,
       offers,
       lots: lotsWithPlace,
@@ -229,6 +275,7 @@ export class ProductsService {
       minQuantity?: number;
       unit?: StockUnit;
       defaultContainerId?: string;
+      marketIds?: string[];
       /** When true (default), name-only creates search Open Food Facts and enrich. */
       enrichFromCatalog?: boolean;
     },
@@ -294,6 +341,7 @@ export class ProductsService {
         ? new ObjectId(input.defaultContainerId)
         : null,
       coverMediaId: null,
+      marketIds: await this.resolveMarketIds(scope, input.marketIds),
       searchText: buildSearchText(
         filled.name,
         filled.brand,
@@ -314,6 +362,21 @@ export class ProductsService {
     return doc;
   }
 
+  private async resolveMarketIds(scope: HouseholdScope, ids?: string[]): Promise<ObjectId[]> {
+    if (!ids?.length) return [];
+    const unique = [...new Set(ids)];
+    const objectIds = unique.map((id) => new ObjectId(id));
+    const found = await this.c()
+      .markets.find({
+        householdId: scope.householdId,
+        _id: { $in: objectIds },
+      })
+      .project({ _id: 1 })
+      .toArray();
+    if (found.length !== objectIds.length) notFound('Market');
+    return objectIds;
+  }
+
   async update(
     scope: HouseholdScope,
     id: ObjectId,
@@ -328,6 +391,7 @@ export class ProductsService {
       unit?: StockUnit;
       defaultContainerId?: string | null;
       coverMediaId?: string | null;
+      marketIds?: string[];
       suppressCatalog?: boolean;
     },
   ) {
@@ -347,7 +411,8 @@ export class ProductsService {
       if (input.barcode == null || !input.barcode.trim()) {
         set.barcode = null;
       } else {
-        const barcode = normalizeBarcode(input.barcode);
+        let barcode = normalizeBarcode(input.barcode);
+        if (!barcode) barcode = coerceBarcode(input.barcode);
         if (!barcode) conflict('Invalid barcode');
         const existing = await this.c().products.findOne({
           householdId: scope.householdId,
@@ -361,12 +426,22 @@ export class ProductsService {
     if (input.minQuantity !== undefined) set.minQuantity = input.minQuantity;
     if (input.unit !== undefined) set.unit = input.unit;
     if (input.defaultContainerId !== undefined) {
-      set.defaultContainerId = input.defaultContainerId
-        ? new ObjectId(input.defaultContainerId)
-        : null;
+      if (input.defaultContainerId) {
+        const container = await this.c().containers.findOne({
+          _id: new ObjectId(input.defaultContainerId),
+          householdId: scope.householdId,
+        });
+        if (!container) notFound('Container');
+        set.defaultContainerId = container!._id;
+      } else {
+        set.defaultContainerId = null;
+      }
     }
     if (input.coverMediaId !== undefined) {
       set.coverMediaId = input.coverMediaId ? new ObjectId(input.coverMediaId) : null;
+    }
+    if (input.marketIds !== undefined) {
+      set.marketIds = await this.resolveMarketIds(scope, input.marketIds);
     }
     if (input.suppressCatalog !== undefined) {
       set.suppressCatalog = input.suppressCatalog;

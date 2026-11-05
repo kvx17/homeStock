@@ -1,17 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter, RouterLink, RouterView } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import QuickAddSheet from './components/QuickAddSheet.vue';
 import { useAuthStore } from './stores/auth';
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+const showQuickAdd = ref(false);
+const quickAddToast = ref('');
+let quickAddToastTimer: number | undefined;
 
 const hideChrome = computed(() =>
   ['login', 'invite', 'scan'].includes(String(route.name)),
 );
+
+function onQuickAdded(message: string) {
+  window.clearTimeout(quickAddToastTimer);
+  quickAddToast.value = message;
+  quickAddToastTimer = window.setTimeout(() => {
+    quickAddToast.value = '';
+  }, 3500);
+}
 
 const sectionTitle = computed(() => {
   const name = String(route.name);
@@ -118,6 +130,9 @@ async function onHouseholdChange(e: Event) {
       >
         {{ t('app.scan') }}
       </RouterLink>
+      <button type="button" class="nav-text" @click="showQuickAdd = true">
+        {{ t('app.quickAdd') }}
+      </button>
       <RouterLink
         to="/settings"
         active-class=""
@@ -139,7 +154,19 @@ async function onHouseholdChange(e: Event) {
 
     <header v-if="auth.user && !hideChrome" class="topbar">
       <h1 class="brand-title">{{ t('app.appName') }}</h1>
-      <h1 class="section-title">{{ sectionTitle }}</h1>
+      <RouterLink
+        v-if="
+          route.name === 'house' ||
+          route.name === 'room' ||
+          route.name === 'container' ||
+          route.name === 'item'
+        "
+        class="section-title"
+        to="/map"
+      >
+        {{ sectionTitle }}
+      </RouterLink>
+      <h1 v-else class="section-title">{{ sectionTitle }}</h1>
       <RouterLink
         class="icon-link"
         to="/search"
@@ -189,17 +216,40 @@ async function onHouseholdChange(e: Event) {
         <span class="nav-icon" aria-hidden="true">▤</span>
         <span class="nav-label">{{ t('app.food') }}</span>
       </RouterLink>
-      <RouterLink
-        class="scan-fab"
-        to="/scan"
-        active-class=""
-        exact-active-class=""
-        :aria-label="t('app.scan')"
-        :class="{ 'router-link-active': route.name === 'scan' }"
-      >
-        <span class="nav-icon" aria-hidden="true">◎</span>
-        <span class="nav-label">{{ t('app.scan') }}</span>
-      </RouterLink>
+
+      <div class="nav-cluster" role="group" :aria-label="t('app.quickActions')">
+        <RouterLink
+          to="/search"
+          active-class=""
+          exact-active-class=""
+          :aria-label="t('app.search')"
+          :class="{ 'router-link-active': route.name === 'search' }"
+        >
+          <span class="nav-icon" aria-hidden="true">⌕</span>
+          <span class="nav-label">{{ t('app.search') }}</span>
+        </RouterLink>
+        <RouterLink
+          class="scan-fab"
+          to="/scan"
+          active-class=""
+          exact-active-class=""
+          :aria-label="t('app.scan')"
+          :class="{ 'router-link-active': route.name === 'scan' }"
+        >
+          <span class="nav-icon" aria-hidden="true">◎</span>
+          <span class="nav-label">{{ t('app.scan') }}</span>
+        </RouterLink>
+        <button
+          type="button"
+          class="nav"
+          :aria-label="t('app.quickAdd')"
+          @click="showQuickAdd = true"
+        >
+          <span class="nav-icon" aria-hidden="true">＋</span>
+          <span class="nav-label">{{ t('app.add') }}</span>
+        </button>
+      </div>
+
       <RouterLink
         to="/shopping"
         active-class=""
@@ -225,5 +275,14 @@ async function onHouseholdChange(e: Event) {
         <span class="nav-label">{{ t('app.house') }}</span>
       </RouterLink>
     </nav>
+
+    <QuickAddSheet
+      :open="showQuickAdd"
+      @close="showQuickAdd = false"
+      @added="onQuickAdded"
+    />
+    <p v-if="quickAddToast" class="toast">
+      <span class="flex-1">{{ quickAddToast }}</span>
+    </p>
   </div>
 </template>

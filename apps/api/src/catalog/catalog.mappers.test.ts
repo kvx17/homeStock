@@ -6,7 +6,7 @@ import {
 } from './catalog.mappers';
 
 describe('mapOffV2Response', () => {
-  it('maps a food hit with Slovak name preferred', () => {
+  it('maps a food hit with English name preferred', () => {
     const hit = mapOffV2Response({
       status: 1,
       product: {
@@ -23,7 +23,7 @@ describe('mapOffV2Response', () => {
       },
     });
     expect(hit).toMatchObject({
-      name: 'Mlieko',
+      name: 'Milk',
       brand: 'Rajo',
       quantityLabel: '1 l',
       categories: ['en:milks', 'en:dairies'],
@@ -32,6 +32,17 @@ describe('mapOffV2Response', () => {
       nutriScore: 'b',
       imageUrl: 'https://images.example/front.jpg',
     });
+  });
+
+  it('falls back to Slovak when English name is missing', () => {
+    const hit = mapOffV2Response({
+      status: 1,
+      product: {
+        product_name_sk: 'Mlieko',
+        brands: 'Rajo',
+      },
+    });
+    expect(hit?.name).toBe('Mlieko');
   });
 
   it('maps beauty/products/pet style payloads (status string, selected_images)', () => {
@@ -47,7 +58,7 @@ describe('mapOffV2Response', () => {
       },
     });
     expect(hit?.name).toBe('Shampoo Sensitive');
-    expect(hit?.imageUrl).toBe('https://img/sk.jpg');
+    expect(hit?.imageUrl).toBe('https://img/en.jpg');
     expect(hit?.categories).toEqual(['en:shampoos']);
   });
 

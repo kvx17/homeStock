@@ -1,5 +1,6 @@
 import { ObjectId } from 'mongodb';
 import type {
+  API_TOKEN_SCOPES,
   CATALOG_SOURCES,
   CONTAINER_KINDS,
   FIELD_TYPES,
@@ -16,6 +17,7 @@ export type MarketKind = (typeof MARKET_KINDS)[number];
 export type StockUnit = (typeof STOCK_UNITS)[number];
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 export type CatalogSource = (typeof CATALOG_SOURCES)[number];
+export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
 
 export interface TenantBase {
   _id: ObjectId;
@@ -70,6 +72,23 @@ export interface SessionDoc {
   userAgent?: string;
   ip?: string;
   createdAt: Date;
+}
+
+/** Household-scoped personal access token for agents (Hermes MCP). */
+export interface ApiTokenDoc {
+  _id: ObjectId;
+  householdId: ObjectId;
+  userId: ObjectId;
+  name: string;
+  tokenHash: string;
+  /** Visible prefix for Settings UI (e.g. hs_live_abcd1234). */
+  prefix: string;
+  scopes: ApiTokenScope[];
+  expiresAt?: Date | null;
+  revokedAt?: Date | null;
+  lastUsedAt?: Date | null;
+  createdAt: Date;
+  createdBy: ObjectId;
 }
 
 export interface InviteDoc {
@@ -183,6 +202,8 @@ export interface ProductDoc extends TenantBase {
   unit: StockUnit;
   defaultContainerId?: ObjectId | null;
   coverMediaId?: ObjectId | null;
+  /** Markets where this product is typically bought (for filtering in-store). */
+  marketIds?: ObjectId[];
   searchText: string;
 }
 
