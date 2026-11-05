@@ -91,7 +91,12 @@ Default seeded login after API start:
 ```
 apps/api          NestJS API
 apps/web          Vue client
+apps/mcp          Streamable HTTP MCP (Hermes / LAN agents)
 packages/shared   Zod schemas + barcode/search helpers
 docker/           API, Caddy, Mongo helpers
 scripts/          install.sh, setup.sh, backup.sh, dev-up.sh
 ```
+
+## Hermes / MCP
+
+Member-level agent access over LAN: create a PAT in **Settings → Agent access**, run `@homestock/mcp` on port 3100, point Hermes at `http://<host>:3100/mcp`. See [docs/hermes.md](docs/hermes.md).

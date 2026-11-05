@@ -45,6 +45,8 @@ export async function bootstrapDatabase(): Promise<void> {
     c.sessions.createIndex({ tokenHash: 1 }, { unique: true }),
     c.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     c.sessions.createIndex({ userId: 1 }),
+    c.apiTokens.createIndex({ tokenHash: 1 }, { unique: true }),
+    c.apiTokens.createIndex({ householdId: 1, userId: 1 }),
     c.invites.createIndex({ tokenHash: 1 }, { unique: true }),
     c.invites.createIndex({ householdId: 1, email: 1 }),
     c.invites.createIndex({ householdId: 1, username: 1 }),

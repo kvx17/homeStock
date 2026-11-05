@@ -37,6 +37,9 @@ const inviteUrl = ref('');
 const householdName = ref('');
 const householdTimezone = ref('Europe/Bratislava');
 const householdLocale = ref<'sk' | 'en'>('en');
+const tokens = ref<any[]>([]);
+const tokenName = ref('Hermes');
+const createdToken = ref('');
 const darkOn = ref(
   typeof document !== 'undefined' && document.documentElement.classList.contains('dark'),
 );
@@ -51,6 +54,11 @@ onMounted(async () => {
   if (force) return;
   try {
     fields.value = await api('/fields');
+  } catch {
+    /* ignore */
+  }
+  try {
+    tokens.value = await api('/household/tokens');
   } catch {
     /* ignore */
   }
@@ -292,6 +300,44 @@ async function logout() {
   router.replace('/login');
 }
 
+async function loadTokens() {
+  tokens.value = await api('/household/tokens');
+}
+
+async function createToken() {
+  err.value = '';
+  createdToken.value = '';
+  try {
+    const res = await api<{ token: string }>('/household/tokens', {
+      method: 'POST',
+      json: { name: tokenName.value.trim() || 'Hermes' },
+    });
+    createdToken.value = res.token;
+    msg.value = t('app.tokenCreatedOnce');
+    await loadTokens();
+  } catch (e) {
+    err.value = e instanceof ApiError ? e.message : String(e);
+  }
+}
+
+async function copyToken() {
+  if (!createdToken.value) return;
+  await navigator.clipboard.writeText(createdToken.value);
+  msg.value = t('app.copied');
+}
+
+async function revokeToken(id: string) {
+  if (!window.confirm(t('app.confirmRevokeToken'))) return;
+  err.value = '';
+  try {
+    await api(`/household/tokens/${id}`, { method: 'DELETE' });
+    if (createdToken.value) createdToken.value = '';
+    await loadTokens();
+  } catch (e) {
+    err.value = e instanceof ApiError ? e.message : String(e);
+  }
+}
+
 const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOff')));
 </script>
 
@@ -316,6 +362,32 @@ const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOf
         {{ t('app.admin') }}
       </RouterLink>
       <button class="danger" type="button" @click="logout">{{ t('app.logout') }}</button>
+    </section>
+
+    <section v-if="!force" class="card stack">
+      <strong>{{ t('app.agentAccess') }}</strong>
+      <p class="muted fine">{{ t('app.agentAccessHint') }}</p>
+      <div class="row">
+        <input v-model="tokenName" class="flex-1" :placeholder="t('app.tokenName')" />
+        <button class="primary" type="button" @click="createToken">{{ t('app.createToken') }}</button>
+      </div>
+      <div v-if="createdToken" class="stack" style="gap: 0.35rem">
+        <code style="word-break: break-all">{{ createdToken }}</code>
+        <button type="button" @click="copyToken">{{ t('app.copyToken') }}</button>
+      </div>
+      <div v-for="tok in tokens" :key="tok.id" class="row">
+        <div class="flex-1">
+          <div>{{ tok.name }}</div>
+          <div class="muted" style="font-size: 0.85rem">
+            {{ tok.prefix }}…
+            <span v-if="tok.lastUsedAt"> · {{ t('app.lastUsed') }} {{ tok.lastUsedAt.slice(0, 10) }}</span>
+          </div>
+        </div>
+        <button class="danger" type="button" @click="revokeToken(tok.id)">
+          {{ t('app.revoke') }}
+        </button>
+      </div>
+      <div v-if="!tokens.length" class="muted">{{ t('app.empty') }}</div>
     </section>
 
     <form class="card stack" @submit.prevent="changePassword">

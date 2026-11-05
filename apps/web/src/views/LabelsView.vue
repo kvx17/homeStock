@@ -2,7 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import QRCode from 'qrcode';
 import { api } from '../api';
+import { containerLabel } from '../utils/containerLabel';
 
 type LabelSource = {
   code: string;
@@ -15,6 +17,7 @@ const router = useRouter();
 const { t } = useI18n();
 const sources = ref<LabelSource[]>([]);
 const selected = ref<Record<string, boolean>>({});
+const qrDataUrls = ref<Record<string, string>>({});
 const manualCode = ref('');
 const loading = ref(false);
 const error = ref('');
@@ -43,35 +46,65 @@ const codes = computed(() => {
     .map(([code]) => code);
 });
 
+const labelByCode = computed(() => {
+  const map = new Map<string, string>();
+  for (const s of sources.value) map.set(s.code, s.label);
+  return map;
+});
+
+async function ensureQr(code: string) {
+  if (qrDataUrls.value[code]) return;
+  const target = `${location.origin}/s/${code}`;
+  const dataUrl = await QRCode.toDataURL(target, {
+    width: 160,
+    margin: 1,
+    errorCorrectionLevel: 'M',
+  });
+  qrDataUrls.value = { ...qrDataUrls.value, [code]: dataUrl };
+}
+
+watch(
+  codes,
+  (list) => {
+    for (const code of list) void ensureQr(code);
+  },
+  { immediate: true },
+);
+
 async function loadSources() {
   loading.value = true;
   error.value = '';
   try {
-    const [containers, items] = await Promise.all([
+    const [containers, items, rooms] = await Promise.all([
       api<any[]>('/containers'),
       api<any[]>('/items'),
+      api<any[]>('/rooms'),
     ]);
     const list: LabelSource[] = [];
+    const byId = new Map((containers ?? []).map((c) => [c.id, c]));
     for (const c of containers ?? []) {
       if (c.publicCode) {
         list.push({
           code: c.publicCode,
-          label: c.name || c.publicCode,
+          label: containerLabel(c, containers ?? [], rooms ?? []),
           kind: 'container',
         });
       }
     }
     for (const i of items ?? []) {
       if (i.publicCode) {
+        const parent = i.containerId ? byId.get(i.containerId) : null;
+        const place = parent
+          ? containerLabel(parent, containers ?? [], rooms ?? [])
+          : '';
         list.push({
           code: i.publicCode,
-          label: i.name || i.publicCode,
+          label: place ? `${i.name || i.publicCode} · ${place}` : i.name || i.publicCode,
           kind: 'item',
         });
       }
     }
     sources.value = list;
-    // Pre-select codes from the URL
     const next: Record<string, boolean> = { ...selected.value };
     for (const code of queryCodes.value) next[code] = true;
     selected.value = next;
@@ -84,18 +117,13 @@ async function loadSources() {
 
 onMounted(loadSources);
 watch(
-  () => route.query.code,
+  () => [route.query.code, route.query.codes],
   () => {
     for (const code of queryCodes.value) {
       selected.value = { ...selected.value, [code]: true };
     }
   },
 );
-
-function qrUrl(code: string) {
-  const target = `${location.origin}/s/${code}`;
-  return `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(target)}`;
-}
 
 function printPage() {
   window.print();
@@ -115,10 +143,7 @@ function addManual() {
   const code = manualCode.value.trim().toUpperCase();
   if (!code) return;
   if (!sources.value.some((s) => s.code === code)) {
-    sources.value = [
-      ...sources.value,
-      { code, label: code, kind: 'manual' },
-    ];
+    sources.value = [...sources.value, { code, label: code, kind: 'manual' }];
   }
   selected.value = { ...selected.value, [code]: true };
   manualCode.value = '';
@@ -139,12 +164,7 @@ async function shareCode(code: string) {
   <div class="stack">
     <div class="row no-print">
       <h2 class="page-title">{{ t('app.printLabels') }}</h2>
-      <button
-        class="primary"
-        type="button"
-        :disabled="!codes.length"
-        @click="printPage"
-      >
+      <button class="primary" type="button" :disabled="!codes.length" @click="printPage">
         {{ t('app.print') }}
       </button>
     </div>
@@ -164,11 +184,7 @@ async function shareCode(code: string) {
         class="row"
         style="justify-content: flex-start"
       >
-        <input
-          type="checkbox"
-          :checked="!!selected[s.code]"
-          @change="toggle(s.code)"
-        />
+        <input type="checkbox" :checked="!!selected[s.code]" @change="toggle(s.code)" />
         <span class="flex-1">{{ s.label }}</span>
         <span class="muted">{{ s.code }} · {{ s.kind }}</span>
       </label>
@@ -187,7 +203,14 @@ async function shareCode(code: string) {
     <div v-if="!codes.length" class="muted">{{ t('app.empty') }}</div>
     <div class="label-grid">
       <div v-for="c in codes" :key="c" class="card label-card">
-        <img :src="qrUrl(c)" :alt="c" width="160" height="160" />
+        <img
+          v-if="qrDataUrls[c]"
+          :src="qrDataUrls[c]"
+          :alt="c"
+          width="160"
+          height="160"
+        />
+        <div class="label-text">{{ labelByCode.get(c) || c }}</div>
         <div><strong>{{ c }}</strong></div>
         <div class="row no-print" style="justify-content: center">
           <button type="button" @click="shareCode(c)">{{ t('app.share') }}</button>
@@ -205,5 +228,10 @@ async function shareCode(code: string) {
 }
 .label-card {
   text-align: center;
+}
+.label-text {
+  font-size: 0.85rem;
+  margin: 0.35rem 0;
+  word-break: break-word;
 }
 </style>

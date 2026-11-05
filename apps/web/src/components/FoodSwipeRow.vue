@@ -6,19 +6,30 @@ import { mediaUrl } from '../api';
 import ProductFacts from './ProductFacts.vue';
 import { useSwipeAction } from '../composables/useSwipeAction';
 
+export type SoonestLot = {
+  id: string;
+  quantity: number;
+  unit: string;
+  expiresOn?: string | null;
+  containerId?: string | null;
+};
+
 export type FoodProductRow = {
   id: string;
   name: string;
   coverMediaId?: string | null;
   unit?: string;
   onHand?: number;
+  minQuantity?: number;
   nextExpiresOn?: string | null;
   rooms?: string[];
   shoppingItemId?: string | null;
+  marketIds?: string[];
   brand?: string | null;
   quantityLabel?: string | null;
   barcode?: string | null;
   nutriScore?: string;
+  soonestLot?: SoonestLot | null;
 };
 
 const props = defineProps<{
@@ -27,7 +38,7 @@ const props = defineProps<{
   reducedMotion?: boolean;
 }>();
 
-const emit = defineEmits<{ toggle: []; addOne: [] }>();
+const emit = defineEmits<{ toggle: []; addOne: []; minusOne: [] }>();
 const { t } = useI18n();
 
 const disabled = computed(() => Boolean(props.busy || props.reducedMotion));
@@ -81,6 +92,15 @@ const frontStyle = computed(() =>
             <ProductFacts :product="product" variant="compact" />
           </div>
         </RouterLink>
+        <button
+          type="button"
+          class="to-buy-btn"
+          :disabled="busy || !(product.onHand ?? 0)"
+          :aria-label="t('app.consume')"
+          @click.stop="emit('minusOne')"
+        >
+          −1
+        </button>
         <button
           type="button"
           class="to-buy-btn"

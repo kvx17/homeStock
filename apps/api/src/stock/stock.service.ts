@@ -35,7 +35,8 @@ export class StockService {
       name?: string;
       quantity?: number;
       unit?: StockUnit;
-      containerId?: string;
+      /** Omit = product default; null = unplaced. */
+      containerId?: string | null;
       expiresOn?: string;
       openedOn?: string;
       marketId?: string;
@@ -158,7 +159,10 @@ export class StockService {
         );
 
         let containerId: ObjectId | null = null;
-        if (input.containerId) {
+        if (input.containerId === null) {
+          // Explicit unplaced — do not fall through to the product default.
+          containerId = null;
+        } else if (input.containerId) {
           const container = await this.c().containers.findOne(
             { _id: new ObjectId(input.containerId), householdId: scope.householdId },
             { session },
@@ -324,9 +328,9 @@ export class StockService {
   }
 
   async open(scope: HouseholdScope, lotId: ObjectId, openedOn?: string) {
-    const date =
-      openedOn ??
-      new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' });
+    const household = await this.c().households.findOne({ _id: scope.householdId });
+    const tz = household?.timezone ?? 'Europe/Bratislava';
+    const date = openedOn ?? new Date().toLocaleDateString('en-CA', { timeZone: tz });
     const res = await this.c().stockLots.findOneAndUpdate(
       { _id: lotId, householdId: scope.householdId },
       { $set: { openedOn: date, updatedAt: new Date() } },
@@ -334,6 +338,113 @@ export class StockService {
     );
     if (!res) notFound('Lot');
     return res;
+  }
+
+  /**
+   * Correct a lot's expiry and/or place. When another open lot already matches
+   * the new product/container/expiry/unit key, merge quantity into that lot.
+   */
+  async updateLot(
+    scope: HouseholdScope,
+    lotId: ObjectId,
+    input: { expiresOn?: string | null; containerId?: string | null },
+  ) {
+    const client = getClient();
+    const session = client.startSession();
+    try {
+      let result: unknown;
+      await session.withTransaction(async () => {
+        const lot = await this.c().stockLots.findOne(
+          { _id: lotId, householdId: scope.householdId, quantity: { $gt: 0 } },
+          { session },
+        );
+        if (!lot) notFound('Lot');
+
+        let nextExpiresOn =
+          input.expiresOn !== undefined ? input.expiresOn : (lot!.expiresOn ?? null);
+        let nextContainerId: ObjectId | null =
+          lot!.containerId ?? null;
+
+        if (input.containerId !== undefined) {
+          if (input.containerId === null) {
+            nextContainerId = null;
+          } else {
+            const container = await this.c().containers.findOne(
+              { _id: new ObjectId(input.containerId), householdId: scope.householdId },
+              { session },
+            );
+            if (!container) notFound('Container');
+            nextContainerId = container!._id;
+          }
+        }
+
+        const sameExpires =
+          (nextExpiresOn ?? null) === (lot!.expiresOn ?? null);
+        const sameContainer =
+          (nextContainerId?.toHexString() ?? null) ===
+          (lot!.containerId?.toHexString() ?? null);
+        if (sameExpires && sameContainer) {
+          result = lot;
+          return;
+        }
+
+        const match: Record<string, unknown> = {
+          householdId: scope.householdId,
+          productId: lot!.productId,
+          containerId: nextContainerId,
+          expiresOn: nextExpiresOn,
+          unit: lot!.unit,
+          quantity: { $gt: 0 },
+          _id: { $ne: lotId },
+        };
+        const other = await this.c().stockLots.findOne(match, { session });
+        const now = new Date();
+
+        if (other) {
+          await this.c().stockLots.updateOne(
+            { _id: other._id },
+            {
+              $inc: {
+                quantity: lot!.quantity,
+                baseQuantity: lot!.baseQuantity,
+              },
+              $set: { updatedAt: now },
+            },
+            { session },
+          );
+          await this.c().stockLots.updateOne(
+            { _id: lotId },
+            {
+              $set: {
+                quantity: 0,
+                baseQuantity: 0,
+                expiresOn: nextExpiresOn,
+                containerId: nextContainerId,
+                updatedAt: now,
+              },
+            },
+            { session },
+          );
+          result = await this.c().stockLots.findOne({ _id: other._id }, { session });
+        } else {
+          await this.c().stockLots.updateOne(
+            { _id: lotId },
+            {
+              $set: {
+                expiresOn: nextExpiresOn,
+                containerId: nextContainerId,
+                updatedAt: now,
+              },
+            },
+            { session },
+          );
+          result = await this.c().stockLots.findOne({ _id: lotId }, { session });
+        }
+      });
+      return result;
+    } finally {
+      await session.endSession();
+    }
   }
 
   /** Convert baseQuantity (g/ml for kg/l) back into the product's display unit. */
@@ -439,12 +550,43 @@ export class StockService {
     };
   }
 
-  async listLots(scope: HouseholdScope, productId?: ObjectId) {
+  async listMovements(scope: HouseholdScope, productId: ObjectId, limit = 8) {
+    const product = await this.c().products.findOne({
+      _id: productId,
+      householdId: scope.householdId,
+    });
+    if (!product) notFound('Product');
+    return this.c()
+      .stockMovements.find({ householdId: scope.householdId, productId })
+      .sort({ createdAt: -1 })
+      .limit(Math.min(Math.max(limit, 1), 50))
+      .toArray();
+  }
+
+  async listLots(
+    scope: HouseholdScope,
+    opts?: { productId?: ObjectId; containerId?: ObjectId },
+  ) {
     const filter: Record<string, unknown> = {
       householdId: scope.householdId,
       quantity: { $gt: 0 },
     };
-    if (productId) filter.productId = productId;
-    return this.c().stockLots.find(filter).sort({ expiresOn: 1 }).toArray();
+    if (opts?.productId) filter.productId = opts.productId;
+    if (opts?.containerId) filter.containerId = opts.containerId;
+    const lots = await this.c().stockLots.find(filter).sort({ expiresOn: 1 }).toArray();
+    const productIds = [
+      ...new Set(lots.map((l) => l.productId.toHexString())),
+    ].map((hex) => new ObjectId(hex));
+    const products = productIds.length
+      ? await this.c()
+          .products.find({ householdId: scope.householdId, _id: { $in: productIds } })
+          .project({ name: 1 })
+          .toArray()
+      : [];
+    const nameById = new Map(products.map((p) => [p._id.toHexString(), p.name]));
+    return lots.map((lot) => ({
+      ...lot,
+      productName: nameById.get(lot.productId.toHexString()) ?? null,
+    }));
   }
 }

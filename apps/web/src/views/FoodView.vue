@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { foldDiacritics } from '@homestock/shared';
 import { api } from '../api';
 import FoodSwipeRow, { type FoodProductRow } from '../components/FoodSwipeRow.vue';
 import ProductFacts from '../components/ProductFacts.vue';
@@ -13,6 +14,7 @@ type ShoppingRow = {
   label?: string;
   quantity: number;
   unit: string;
+  marketId?: string | null;
   checkedAt?: string | null;
   productName?: string | null;
   rooms?: string[];
@@ -44,9 +46,16 @@ const catalogSearching = ref(false);
 const savingProduct = ref(false);
 const createError = ref('');
 const listMode = ref<'stock' | 'toBuy'>('stock');
+const marketFilter = ref('');
+const nameFilter = ref('');
+const sortBy = ref<'name' | 'expiring' | 'low'>('name');
 const busyId = ref<string | null>(null);
 const toast = ref<{ message: string; undo?: () => Promise<void> } | null>(null);
 let toastTimer: number | undefined;
+const showConsume = ref(false);
+const consumeProduct = ref<FoodProductRow | null>(null);
+const consumeQty = ref(1);
+const consumeQtyInput = useAutofocusOn(showConsume);
 
 const hasChild = computed(() => route.name === 'product');
 const reducedMotion = computed(
@@ -55,7 +64,53 @@ const reducedMotion = computed(
     window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 );
 
-const toBuyItems = computed(() => shopping.value.filter((s) => !s.checkedAt));
+const activeMarkets = computed(() => markets.value.filter((m) => m.active));
+
+const filteredProducts = computed(() => {
+  let list = products.value;
+  if (marketFilter.value) {
+    list = list.filter((p) => (p.marketIds ?? []).includes(marketFilter.value));
+  }
+  const q = foldDiacritics(nameFilter.value);
+  if (q) {
+    list = list.filter((p) => foldDiacritics(p.name).includes(q));
+  }
+  const sorted = [...list];
+  if (sortBy.value === 'name') {
+    sorted.sort((a, b) => a.name.localeCompare(b.name));
+  } else if (sortBy.value === 'expiring') {
+    sorted.sort((a, b) => {
+      const ae = a.nextExpiresOn || '9999-99-99';
+      const be = b.nextExpiresOn || '9999-99-99';
+      return ae.localeCompare(be) || a.name.localeCompare(b.name);
+    });
+  } else if (sortBy.value === 'low') {
+    sorted.sort((a, b) => {
+      const aGap = (a.onHand ?? 0) - (a.minQuantity ?? 0);
+      const bGap = (b.onHand ?? 0) - (b.minQuantity ?? 0);
+      return aGap - bGap || a.name.localeCompare(b.name);
+    });
+  }
+  return sorted;
+});
+
+const toBuyItems = computed(() => {
+  const open = shopping.value.filter((s) => !s.checkedAt);
+  if (!marketFilter.value) return open;
+  const byId = new Map(products.value.map((p) => [p.id, p]));
+  return open.filter((item) => {
+    if (item.marketId === marketFilter.value) return true;
+    if (item.marketId) return false;
+    const product = item.productId ? byId.get(item.productId) : null;
+    return (product?.marketIds ?? []).includes(marketFilter.value);
+  });
+});
+
+function preferredMarketId(product: FoodProductRow): string | undefined {
+  if (marketFilter.value) return marketFilter.value;
+  const ids = product.marketIds ?? [];
+  return ids.length === 1 ? ids[0] : undefined;
+}
 
 async function load() {
   const [p, s, m] = await Promise.all([
@@ -82,9 +137,15 @@ async function addToBuy(product: FoodProductRow) {
   if (busyId.value || product.shoppingItemId) return;
   busyId.value = product.id;
   try {
+    const marketId = preferredMarketId(product);
     const created = await api<ShoppingRow>('/shopping', {
       method: 'POST',
-      json: { productId: product.id, quantity: 1, unit: product.unit || 'piece' },
+      json: {
+        productId: product.id,
+        quantity: 1,
+        unit: product.unit || 'piece',
+        marketId,
+      },
     });
     product.shoppingItemId = created.id;
     shopping.value = [
@@ -117,6 +178,7 @@ async function removeFromBuy(product: FoodProductRow) {
           productId: product.id,
           quantity: snapshot?.quantity ?? 1,
           unit: snapshot?.unit || product.unit || 'piece',
+          marketId: snapshot?.marketId || preferredMarketId(product),
         },
       });
       product.shoppingItemId = created.id;
@@ -139,17 +201,86 @@ async function addOneStock(product: FoodProductRow) {
   if (busyId.value) return;
   busyId.value = product.id;
   try {
-    const body: Record<string, unknown> = {
-      productId: product.id,
-      quantity: 1,
-      unit: product.unit || 'piece',
-    };
-    if (product.nextExpiresOn) body.expiresOn = product.nextExpiresOn;
-    await api('/stock/add', { method: 'POST', json: body });
+    // Undated add so a new pack does not merge into the soonest-expiring lot.
+    // Omit containerId so the product's default place applies.
+    await api('/stock/add', {
+      method: 'POST',
+      json: {
+        productId: product.id,
+        quantity: 1,
+        unit: product.unit || 'piece',
+      },
+    });
     product.onHand = (product.onHand ?? 0) + 1;
   } finally {
     busyId.value = null;
   }
+}
+
+async function undoConsume(
+  product: FoodProductRow,
+  lot: NonNullable<FoodProductRow['soonestLot']>,
+  quantity: number,
+) {
+  await api('/stock/add', {
+    method: 'POST',
+    json: {
+      productId: product.id,
+      quantity,
+      unit: lot.unit || product.unit || 'piece',
+      expiresOn: lot.expiresOn || undefined,
+      containerId: lot.containerId ?? null,
+    },
+  });
+  await load();
+}
+
+async function doConsume(product: FoodProductRow, quantity: number) {
+  const lot = product.soonestLot;
+  if (!lot || busyId.value || quantity <= 0) return;
+  busyId.value = product.id;
+  try {
+    await api(`/stock/lots/${lot.id}/consume`, {
+      method: 'POST',
+      json: { quantity, reason: 'consume' },
+    });
+    product.onHand = Math.max(0, (product.onHand ?? 0) - quantity);
+    showToast(t('app.consumedQty', { qty: quantity, name: product.name }), () =>
+      undoConsume(product, lot, quantity),
+    );
+    // Refresh soonestLot after consume.
+    void load();
+  } finally {
+    busyId.value = null;
+  }
+}
+
+function minusOneStock(product: FoodProductRow) {
+  if (!product.soonestLot || !(product.onHand ?? 0)) return;
+  const unit = product.soonestLot.unit || product.unit || 'piece';
+  if (unit === 'piece') {
+    void doConsume(product, 1);
+    return;
+  }
+  consumeProduct.value = product;
+  consumeQty.value = Math.min(1, product.soonestLot.quantity);
+  showConsume.value = true;
+}
+
+async function confirmConsume() {
+  const product = consumeProduct.value;
+  if (!product?.soonestLot) return;
+  const qty = Math.min(consumeQty.value, product.soonestLot.quantity);
+  showConsume.value = false;
+  consumeProduct.value = null;
+  await doConsume(product, qty);
+}
+
+function consumeAll() {
+  const product = consumeProduct.value;
+  if (!product?.soonestLot) return;
+  consumeQty.value = product.soonestLot.quantity;
+  void confirmConsume();
 }
 
 async function createMarket() {
@@ -280,29 +411,57 @@ async function saveFromCatalog(hit: CatalogHit) {
         </button>
       </div>
 
-      <section v-if="listMode === 'stock'" class="card stack">
-        <strong>{{ t('app.market') }}</strong>
-        <div class="row">
-          <span v-for="m in markets.filter((x) => x.active)" :key="m.id" class="badge">{{
-            m.name
-          }}</span>
-          <span v-if="!markets.filter((x) => x.active).length" class="muted">{{
-            t('app.empty')
-          }}</span>
-        </div>
-      </section>
+      <div class="market-chips" role="tablist" :aria-label="t('app.markets')">
+        <button
+          type="button"
+          :class="{ 'is-active': !marketFilter }"
+          @click="marketFilter = ''"
+        >
+          {{ t('app.allMarkets') }}
+        </button>
+        <button
+          v-for="m in activeMarkets"
+          :key="m.id"
+          type="button"
+          :class="{ 'is-active': marketFilter === m.id }"
+          @click="marketFilter = m.id"
+        >
+          {{ m.name }}
+        </button>
+      </div>
+
+      <div v-if="listMode === 'stock'" class="row">
+        <input
+          v-model="nameFilter"
+          class="flex-1"
+          type="search"
+          :placeholder="t('app.filterName')"
+          :aria-label="t('app.filterName')"
+        />
+        <label class="row" style="gap: 0.35rem; flex-shrink: 0">
+          <span class="muted">{{ t('app.sortBy') }}</span>
+          <select v-model="sortBy" :aria-label="t('app.sortBy')">
+            <option value="name">{{ t('app.sortName') }}</option>
+            <option value="expiring">{{ t('app.sortExpiring') }}</option>
+            <option value="low">{{ t('app.sortLow') }}</option>
+          </select>
+        </label>
+      </div>
 
       <section v-if="listMode === 'stock'" class="stack">
         <FoodSwipeRow
-          v-for="p in products"
+          v-for="p in filteredProducts"
           :key="p.id"
           :product="p"
           :busy="busyId === p.id"
           :reduced-motion="reducedMotion"
           @toggle="toggleToBuy(p)"
           @add-one="addOneStock(p)"
+          @minus-one="minusOneStock(p)"
         />
-        <div v-if="!products.length" class="muted">{{ t('app.empty') }}</div>
+        <div v-if="!filteredProducts.length" class="muted">
+          {{ marketFilter ? t('app.noMatches') : t('app.empty') }}
+        </div>
       </section>
 
       <section v-else class="stack">
@@ -414,6 +573,37 @@ async function saveFromCatalog(hit: CatalogHit) {
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.save') }}</button>
           <button type="button" @click="showMarket = false">{{ t('app.cancel') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <div
+      v-if="showConsume && consumeProduct?.soonestLot"
+      class="sheet"
+      @click.self="showConsume = false"
+    >
+      <form class="panel stack" @submit.prevent="confirmConsume">
+        <h3>{{ t('app.consume') }}: {{ consumeProduct.name }}</h3>
+        <label>
+          {{ t('app.quantity') }}
+          <input
+            ref="consumeQtyInput"
+            v-model.number="consumeQty"
+            type="number"
+            min="0.01"
+            :max="consumeProduct.soonestLot.quantity"
+            step="any"
+            required
+          />
+        </label>
+        <p class="muted" style="margin: 0">
+          {{ t('app.onHand') }}: {{ consumeProduct.soonestLot.quantity }}
+          {{ consumeProduct.soonestLot.unit }}
+        </p>
+        <div class="sheet-actions">
+          <button class="primary" type="submit">{{ t('app.consume') }}</button>
+          <button type="button" @click="consumeAll">{{ t('app.consumeAll') }}</button>
+          <button type="button" @click="showConsume = false">{{ t('app.cancel') }}</button>
         </div>
       </form>
     </div>

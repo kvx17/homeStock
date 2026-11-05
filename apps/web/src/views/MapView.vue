@@ -4,52 +4,150 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import cytoscape from 'cytoscape';
 import coseBilkent from 'cytoscape-cose-bilkent';
+import { foldDiacritics } from '@homestock/shared';
 import { api } from '../api';
+import { useAuthStore } from '../stores/auth';
+import { todayInTimezone, addDaysToDateOnly } from '../utils/dateOnly';
 
 cytoscape.use(coseBilkent as any);
 
 const { t } = useI18n();
 const router = useRouter();
+const auth = useAuthStore();
 const el = ref<HTMLElement | null>(null);
 const filter = ref<'all' | 'food' | 'expiring'>('all');
+const search = ref('');
 let cy: cytoscape.Core | null = null;
+let lastData: any = null;
 
 function token(name: string, fallback: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   return v || fallback;
 }
 
-async function render() {
-  const data = await api<any>('/graph');
+type LotRow = {
+  id: string;
+  productId: string;
+  containerId?: string | null;
+  expiresOn?: string | null;
+  quantity?: number;
+  unit?: string;
+};
+
+function buildElements(data: any): cytoscape.ElementDefinition[] {
   const elements: cytoscape.ElementDefinition[] = [];
-  for (const room of data.rooms) {
+  const containerIds = new Set((data.containers ?? []).map((c: { id: string }) => c.id));
+  const tz = auth.activeHousehold?.timezone || 'Europe/Bratislava';
+  const today = todayInTimezone(tz);
+  const until = addDaysToDateOnly(today, 7);
+
+  const showItems = filter.value === 'all';
+  const onlyExpiring = filter.value === 'expiring';
+
+  type Agg = {
+    productId: string;
+    quantity: number;
+    unit: string;
+    expiresOn: string | null;
+    parent: string;
+  };
+  const foodAggs = new Map<string, Agg>();
+  const keepContainerIds = new Set<string>();
+  const keepRoomIds = new Set<string>();
+  let hasUnplaced = false;
+
+  const lots: LotRow[] = data.lots ?? [];
+  for (const lot of lots) {
+    if (onlyExpiring) {
+      if (!lot.expiresOn) continue;
+      if (lot.expiresOn > until) continue;
+    }
+    const placed =
+      lot.containerId && containerIds.has(lot.containerId)
+        ? `c:${lot.containerId}`
+        : 'food-supplies';
+    if (placed === 'food-supplies') hasUnplaced = true;
+    else {
+      keepContainerIds.add(lot.containerId!);
+    }
+    const key = `${placed}|${lot.productId}`;
+    const existing = foodAggs.get(key);
+    const qty = lot.quantity ?? 0;
+    if (!existing) {
+      foodAggs.set(key, {
+        productId: lot.productId,
+        quantity: qty,
+        unit: lot.unit || 'piece',
+        expiresOn: lot.expiresOn ?? null,
+        parent: placed,
+      });
+    } else {
+      existing.quantity += qty;
+      if (
+        lot.expiresOn &&
+        (!existing.expiresOn || lot.expiresOn < existing.expiresOn)
+      ) {
+        existing.expiresOn = lot.expiresOn;
+      }
+    }
+  }
+
+  // Ancestor chain for kept containers.
+  const byId = new Map<string, any>(
+    (data.containers ?? []).map((c: any) => [c.id as string, c]),
+  );
+  for (const id of [...keepContainerIds]) {
+    let cur: any = byId.get(id);
+    while (cur) {
+      keepContainerIds.add(cur.id);
+      if (cur.roomId) keepRoomIds.add(cur.roomId);
+      for (const aid of cur.ancestorIds || []) keepContainerIds.add(aid);
+      cur = cur.parentId ? byId.get(cur.parentId) : null;
+    }
+  }
+
+  // Food filter: only containers that hold food (+ ancestors). All: everything.
+  const foodOnly = filter.value === 'food' || filter.value === 'expiring';
+
+  for (const room of data.rooms ?? []) {
+    if (foodOnly && !keepRoomIds.has(room.id)) continue;
     elements.push({
       data: {
         id: `room:${room.id}`,
         label: room.name,
         type: 'room',
         href: `/house/rooms/${room.id}`,
+        searchText: foldDiacritics(room.name),
       },
     });
   }
-  for (const c of data.containers) {
+
+  for (const c of data.containers ?? []) {
+    if (foodOnly && !keepContainerIds.has(c.id)) continue;
     const parent = c.parentId
       ? `c:${c.parentId}`
       : c.roomId
         ? `room:${c.roomId}`
         : undefined;
+    const childCount =
+      (data.items ?? []).filter((i: any) => i.containerId === c.id).length +
+      [...foodAggs.values()].filter((a) => a.parent === `c:${c.id}`).length +
+      (data.containers ?? []).filter((x: any) => x.parentId === c.id).length;
     elements.push({
       data: {
         id: `c:${c.id}`,
-        label: c.name,
+        label: childCount ? `${c.name} · ${childCount}` : c.name,
         type: 'container',
         parent,
         href: `/house/containers/${c.id}`,
+        searchText: foldDiacritics(c.name),
       },
     });
   }
-  if (filter.value !== 'food') {
-    for (const item of data.items) {
+
+  if (showItems) {
+    for (const item of data.items ?? []) {
+      if (foodOnly) continue;
       elements.push({
         data: {
           id: `i:${item.id}`,
@@ -57,38 +155,83 @@ async function render() {
           type: 'item',
           parent: `c:${item.containerId}`,
           href: `/house/items/${item.id}`,
+          searchText: foldDiacritics(item.name),
         },
       });
     }
   }
 
-  // Keep all food lots inside one compound "Food & Supplies" section
-  // (not scattered as loose nodes when they have no house container).
-  const foodLots = data.lots.filter(
-    (lot: { expiresOn?: string | null }) =>
-      !(filter.value === 'expiring' && !lot.expiresOn),
-  );
-  if (foodLots.length) {
-    elements.push({
-      data: {
-        id: 'food-supplies',
-        label: t('app.mapFood'),
-        type: 'food-group',
-      },
-    });
-    for (const lot of foodLots) {
-      const name = data.productNames[lot.productId] || lot.productId;
+  if (foodAggs.size) {
+    if (hasUnplaced || [...foodAggs.values()].some((a) => a.parent === 'food-supplies')) {
       elements.push({
         data: {
-          id: `lot:${lot.id}`,
-          label: name,
+          id: 'food-supplies',
+          label: t('app.mapFood'),
+          type: 'food-group',
+          searchText: foldDiacritics(t('app.mapFood')),
+        },
+      });
+    }
+    for (const [key, agg] of foodAggs) {
+      const name = data.productNames[agg.productId] || agg.productId;
+      const qtyPart = agg.quantity ? ` ×${agg.quantity}` : '';
+      const expPart = agg.expiresOn ? ` · ${agg.expiresOn}` : '';
+      elements.push({
+        data: {
+          id: `food:${key}`,
+          label: `${name}${qtyPart}${expPart}`,
           type: 'food',
-          parent: 'food-supplies',
-          href: `/food/products/${lot.productId}`,
+          parent: agg.parent,
+          href: `/food/products/${agg.productId}`,
+          searchText: foldDiacritics(name),
         },
       });
     }
   }
+
+  // Drop orphan parents that were filtered out.
+  const ids = new Set(elements.map((e) => e.data!.id as string));
+  for (const e of elements) {
+    const parent = e.data?.parent as string | undefined;
+    if (parent && !ids.has(parent)) delete e.data!.parent;
+  }
+
+  return elements;
+}
+
+function applySearch() {
+  if (!cy) return;
+  const q = foldDiacritics(search.value);
+  if (!q) {
+    cy.nodes().removeClass('dimmed');
+    return;
+  }
+  const matches = cy.nodes().filter((n) => {
+    const text = String(n.data('searchText') || '');
+    return text.includes(q);
+  });
+  const keep = new Set<string>();
+  matches.forEach((n) => {
+    keep.add(n.id());
+    n.ancestors().forEach((a) => {
+      keep.add(a.id());
+    });
+  });
+  cy.nodes().forEach((n) => {
+    if (keep.has(n.id())) n.removeClass('dimmed');
+    else n.addClass('dimmed');
+  });
+  if (matches.length) {
+    cy.fit(matches.union(matches.ancestors()), 40);
+  }
+}
+
+async function render() {
+  if (!lastData) {
+    lastData = await api<any>('/graph');
+  }
+  const data = lastData;
+  const elements = buildElements(data);
 
   const black = token('--black', '#000000');
   const prussian = token('--prussian', '#14213d');
@@ -121,37 +264,59 @@ async function render() {
         selector: 'node[type="room"]',
         style: {
           'background-color': prussian,
+          'background-opacity': 0.14,
           color: white,
           shape: 'round-rectangle',
-          width: '48px',
-          height: '36px',
+          'text-valign': 'top',
+          'text-halign': 'center',
+          'font-size': '13px',
+          'font-weight': 700,
+          padding: '28px',
+          'border-width': 1,
+          'border-color': alabaster,
         },
       },
       {
         selector: 'node[type="container"]',
         style: {
           'background-color': orange,
-          'background-opacity': 0.85,
-          color: black,
+          'background-opacity': 0.18,
+          color: text,
           shape: 'round-rectangle',
+          'text-valign': 'top',
+          'text-halign': 'center',
+          'font-size': '12px',
+          'font-weight': 600,
+          padding: '22px',
+          'border-width': 1,
+          'border-color': orange,
         },
       },
       {
         selector: 'node[type="item"]',
         style: {
           'background-color': alabaster,
-          width: '28px',
-          height: '28px',
+          width: '22px',
+          height: '22px',
           shape: 'ellipse',
+          'text-valign': 'bottom',
+          'text-margin-y': 4,
+          'min-zoomed-font-size': 10,
+          'font-size': '10px',
         },
       },
       {
         selector: 'node[type="food"]',
         style: {
           'background-color': orange,
-          width: '28px',
-          height: '28px',
+          width: '22px',
+          height: '22px',
           shape: 'ellipse',
+          'text-valign': 'bottom',
+          'text-margin-y': 4,
+          'min-zoomed-font-size': 10,
+          'font-size': '10px',
+          color: black,
         },
       },
       {
@@ -192,6 +357,12 @@ async function render() {
           'font-weight': 700,
         },
       },
+      {
+        selector: '.dimmed',
+        style: {
+          opacity: 0.18,
+        },
+      },
     ],
     layout: { name: 'cose-bilkent', idealEdgeLength: 60, nestingFactor: 0.9 } as any,
     userZoomingEnabled: true,
@@ -202,9 +373,19 @@ async function render() {
     const href = evt.target.data('href');
     if (href) router.push(href);
   });
+  applySearch();
 }
 
-onMounted(render);
+async function onFilterChange() {
+  await render();
+}
+
+async function reload() {
+  lastData = null;
+  await render();
+}
+
+onMounted(reload);
 onBeforeUnmount(() => cy?.destroy());
 </script>
 
@@ -214,16 +395,25 @@ onBeforeUnmount(() => cy?.destroy());
       <h2 class="page-title">{{ t('app.map') }}</h2>
       <label>
         {{ t('app.mapFilter') }}
-        <select v-model="filter" @change="render">
+        <select v-model="filter" @change="onFilterChange">
           <option value="all">{{ t('app.mapFilterAll') }}</option>
           <option value="food">{{ t('app.mapFood') }}</option>
           <option value="expiring">{{ t('app.expiring') }}</option>
         </select>
       </label>
     </div>
+    <input
+      v-model="search"
+      type="search"
+      :placeholder="t('app.mapSearch')"
+      :aria-label="t('app.mapSearch')"
+      @input="applySearch"
+    />
     <div class="legend">
       <span class="legend-item"><span class="legend-swatch room" />{{ t('app.rooms') }}</span>
-      <span class="legend-item"><span class="legend-swatch container" />{{ t('app.containers') }}</span>
+      <span class="legend-item"
+        ><span class="legend-swatch container" />{{ t('app.containers') }}</span
+      >
       <span class="legend-item"><span class="legend-swatch item" />{{ t('app.items') }}</span>
       <span class="legend-item"><span class="legend-swatch food" />{{ t('app.mapFood') }}</span>
     </div>

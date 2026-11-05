@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { ZodPipe } from '../common/zod.pipe';
 import { serialize } from '../common/serialize';
 import { toObjectId } from '../common/ids';
-import { Auth } from '../auth/guards';
+import { Auth, RequireScopes } from '../auth/guards';
 import type { AuthedRequest } from '../auth/auth.types';
 import type { HouseholdScope } from '../database/types';
 import { ItemsService } from './items.service';
@@ -65,6 +65,7 @@ export class ItemsController {
 
   @Get('items')
   @Auth()
+  @RequireScopes('read')
   async list(@Req() req: AuthedRequest, @Query('containerId') containerId?: string) {
     return serialize(
       await this.items.listItems(
@@ -76,12 +77,14 @@ export class ItemsController {
 
   @Get('items/:id')
   @Auth()
+  @RequireScopes('read')
   async get(@Req() req: AuthedRequest, @Param('id') id: string) {
     return serialize(await this.items.getItem(scope(req), toObjectId(id)));
   }
 
   @Post('items')
   @Auth()
+  @RequireScopes('items:write')
   async create(
     @Req() req: AuthedRequest,
     @Body(new ZodPipe(createItemSchema)) body: Parameters<ItemsService['createItem']>[1],
@@ -91,6 +94,7 @@ export class ItemsController {
 
   @Patch('items/:id')
   @Auth()
+  @RequireScopes('items:write')
   async update(
     @Req() req: AuthedRequest,
     @Param('id') id: string,
@@ -101,12 +105,14 @@ export class ItemsController {
 
   @Delete('items/:id')
   @Auth()
+  @RequireScopes('items:write')
   async remove(@Req() req: AuthedRequest, @Param('id') id: string) {
     return this.items.deleteItem(scope(req), toObjectId(id));
   }
 
   @Post('items/:id/cover')
   @Auth()
+  @RequireScopes('items:write')
   async setCover(
     @Req() req: AuthedRequest,
     @Param('id') id: string,

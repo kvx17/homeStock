@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  createApiTokenSchema,
   createHouseholdSchema,
   createMemberSchema,
   inviteCreateSchema,
@@ -29,10 +30,15 @@ import { toObjectId } from '../common/ids';
 import { Auth, Public, SuperAdminGuard } from '../auth/guards';
 import type { AuthedRequest } from '../auth/auth.types';
 import { HouseholdsService } from './households.service';
+import { TokensService } from '../auth/tokens.service';
+import type { ApiTokenScope } from '../database/types';
 
 @Controller()
 export class HouseholdsController {
-  constructor(@Inject(HouseholdsService) private readonly households: HouseholdsService) {}
+  constructor(
+    @Inject(HouseholdsService) private readonly households: HouseholdsService,
+    @Inject(TokensService) private readonly tokens: TokensService,
+  ) {}
 
   @Get('admin/households')
   @UseGuards(SuperAdminGuard)
@@ -144,5 +150,31 @@ export class HouseholdsController {
     return serialize(
       await this.households.update(req.user!, req.householdId!, body),
     );
+  }
+
+  @Get('household/tokens')
+  @Auth()
+  async listTokens(@Req() req: AuthedRequest) {
+    return serialize(await this.tokens.listForUser(req.householdId!, req.user!.id));
+  }
+
+  @Post('household/tokens')
+  @Auth()
+  async createToken(
+    @Req() req: AuthedRequest,
+    @Body(new ZodPipe(createApiTokenSchema))
+    body: { name: string; scopes?: ApiTokenScope[]; expiresAt?: string | null },
+  ) {
+    return serialize(await this.tokens.create(req.user!, req.householdId!, body));
+  }
+
+  @Delete('household/tokens/:id')
+  @Auth()
+  async revokeToken(@Req() req: AuthedRequest, @Param('id') id: string) {
+    const isHouseholdAdmin =
+      req.user!.isSuperAdmin || req.membership?.role === 'admin';
+    return this.tokens.revokeAs(req.user!, req.householdId!, toObjectId(id), {
+      isHouseholdAdmin,
+    });
   }
 }

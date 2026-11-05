@@ -36,6 +36,20 @@ async function bootstrap() {
       legacyHeaders: false,
     }),
   );
+  // Stricter limit for personal access tokens (Hermes / MCP).
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      max: 60,
+      standardHeaders: true,
+      legacyHeaders: false,
+      skip: (req) => {
+        const h = req.header('authorization') || req.header('Authorization') || '';
+        return !h.toLowerCase().startsWith('bearer ');
+      },
+      message: { message: 'Too many token requests' },
+    }),
+  );
   app.use(
     '/api/auth/login',
     rateLimit({

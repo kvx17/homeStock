@@ -8,6 +8,16 @@ export const SESSION_ABSOLUTE_MS = 30 * 24 * 60 * 60 * 1000;
 export const SESSION_COOKIE = 'hs_session';
 export const CSRF_HEADER = 'x-homestock-csrf';
 
+/** Personal access token scopes for agent / MCP access. */
+export const API_TOKEN_SCOPES = [
+  'read',
+  'shopping:write',
+  'stock:write',
+  'items:write',
+] as const;
+
+export const API_TOKEN_PREFIX = 'hs_live_';
+
 export const CONTAINER_KINDS = [
   'wardrobe',
   'drawer',

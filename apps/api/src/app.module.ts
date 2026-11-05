@@ -3,7 +3,8 @@ import { APP_GUARD, Reflector } from '@nestjs/core';
 import { AuditService } from './audit/audit.service';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
-import { AuthGuard, CsrfGuard, HouseholdGuard, RolesGuard } from './auth/guards';
+import { TokensService } from './auth/tokens.service';
+import { AuthGuard, CsrfGuard, HouseholdGuard, RolesGuard, ScopesGuard } from './auth/guards';
 import { AdminController } from './admin/admin.controller';
 import { CatalogService } from './catalog/catalog.service';
 import { ExportService } from './export/export.service';
@@ -39,6 +40,7 @@ import { StockService } from './stock/stock.service';
   providers: [
     AuditService,
     AuthService,
+    TokensService,
     HouseholdsService,
     LocationsService,
     ItemsService,
@@ -52,10 +54,12 @@ import { StockService } from './stock/stock.service';
     ExportService,
     HouseholdGuard,
     RolesGuard,
+    ScopesGuard,
     {
       provide: APP_GUARD,
-      useFactory: (auth: AuthService, reflector: Reflector) => new AuthGuard(auth, reflector),
-      inject: [AuthService, Reflector],
+      useFactory: (auth: AuthService, tokens: TokensService, reflector: Reflector) =>
+        new AuthGuard(auth, tokens, reflector),
+      inject: [AuthService, TokensService, Reflector],
     },
     { provide: APP_GUARD, useClass: CsrfGuard },
   ],

@@ -393,7 +393,7 @@ export class LocationsService {
       this.c().items.find(this.scopeFilter(scope)).project({ name: 1, containerId: 1 }).toArray(),
       this.c()
         .stockLots.find({ ...this.scopeFilter(scope), quantity: { $gt: 0 } })
-        .project({ productId: 1, containerId: 1, expiresOn: 1 })
+        .project({ productId: 1, containerId: 1, expiresOn: 1, quantity: 1, unit: 1 })
         .toArray(),
       this.c().products.find(this.scopeFilter(scope)).project({ name: 1 }).toArray(),
     ]);

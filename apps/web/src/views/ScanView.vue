@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, api } from '../api';
+import ExpiryChips from '../components/ExpiryChips.vue';
 import PlacePicker from '../components/PlacePicker.vue';
 import ProductFacts from '../components/ProductFacts.vue';
 import { useBarcodeScanner } from '../composables/useBarcodeScanner';
@@ -67,8 +68,8 @@ async function onCode(raw: string) {
     newName.value = lookup.product?.name || lookup.catalog?.name || '';
     qty.value = 1;
     expiresOn.value = '';
-    // Default: Food & Supplies; user can pick a container in the sheet.
-    containerId.value = '';
+    // Show the place that will actually be stored (product default, or unplaced).
+    containerId.value = lookup.product?.defaultContainerId || '';
     void ensurePlaces();
   } catch (e) {
     status.value = e instanceof ApiError ? e.message : String(e);
@@ -108,7 +109,8 @@ async function addStock() {
     };
     if (sheet.value.product) body.productId = sheet.value.product.id;
     else body.name = newName.value || sheet.value.barcode;
-    if (containerId.value) body.containerId = containerId.value;
+    // Always send place: null = unplaced, id = that container (matches the picker).
+    body.containerId = containerId.value || null;
     await api('/stock/add', { method: 'POST', json: body });
     remember(containerId.value || null);
     const name =
@@ -280,6 +282,7 @@ onMounted(() => {
         <label>
           {{ t('app.expiry') }}
           <input v-model="expiresOn" type="date" />
+          <ExpiryChips v-model="expiresOn" />
         </label>
         <label>
           {{ t('app.addTo') }}

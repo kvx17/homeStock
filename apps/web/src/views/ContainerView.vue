@@ -22,6 +22,7 @@ const { t } = useI18n();
 const container = ref<any>(null);
 const breadcrumb = ref<any>(null);
 const items = ref<any[]>([]);
+const stockLots = ref<any[]>([]);
 const fields = ref<any[]>([]);
 const children = ref<any[]>([]);
 const itemName = ref('');
@@ -63,6 +64,19 @@ function backTo() {
   if (breadcrumb.value?.room?.id) return `/house/rooms/${breadcrumb.value.room.id}`;
   return '/house';
 }
+
+/** This container's public code plus every descendant's code for batch print. */
+const labelsHref = computed(() => {
+  if (!container.value) return '/labels';
+  const selfId = container.value.id;
+  const codes: string[] = [];
+  if (container.value.publicCode) codes.push(container.value.publicCode);
+  for (const c of allContainers.value) {
+    if (!c.publicCode) continue;
+    if ((c.ancestorIds || []).includes(selfId)) codes.push(c.publicCode);
+  }
+  return codes.length ? `/labels?codes=${codes.join(',')}` : '/labels';
+});
 
 function containerPath(c: any): string {
   const byId = new Map(allContainers.value.map((x) => [x.id, x]));
@@ -166,6 +180,7 @@ async function load() {
   container.value = await api(`/containers/${id}`);
   breadcrumb.value = await api(`/containers/${id}/breadcrumb`);
   items.value = await api(`/items?containerId=${id}`);
+  stockLots.value = await api(`/stock/lots?containerId=${id}`);
   fields.value = await api('/fields');
   children.value = await api(`/containers?parentId=${id}`);
   rooms.value = await api('/rooms');
@@ -305,8 +320,27 @@ async function moveHere() {
         {{ t('app.createItem') }}
       </button>
       <button type="button" @click="showMove = true; moveError = ''">{{ t('app.move') }}</button>
-      <RouterLink :to="`/labels?code=${container.publicCode}`">{{ t('app.printLabels') }}</RouterLink>
+      <RouterLink
+        :to="labelsHref"
+      >
+        {{ t('app.printLabels') }}
+      </RouterLink>
     </div>
+
+    <section class="card stack">
+      <strong>{{ t('app.stockHere') }}</strong>
+      <RouterLink
+        v-for="lot in stockLots"
+        :key="lot.id"
+        class="row"
+        :to="`/food/products/${lot.productId}`"
+      >
+        <span class="flex-1 product-name">{{ lot.productName || t('app.unknownProduct') }}</span>
+        <span>× {{ lot.quantity }} {{ lot.unit }}</span>
+        <span v-if="lot.expiresOn" class="badge">{{ lot.expiresOn }}</span>
+      </RouterLink>
+      <div v-if="!stockLots.length" class="muted">{{ t('app.empty') }}</div>
+    </section>
 
     <section class="card stack">
       <strong>{{ t('app.containers') }}</strong>

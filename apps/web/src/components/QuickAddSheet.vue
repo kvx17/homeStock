@@ -5,6 +5,7 @@ import { ApiError, api } from '../api';
 import { useAutofocusOn } from '../composables/useAutofocusOn';
 import { useRecentContainers } from '../composables/useRecentContainers';
 import BarcodeScanPanel from './BarcodeScanPanel.vue';
+import ExpiryChips from './ExpiryChips.vue';
 import PlacePicker from './PlacePicker.vue';
 
 const props = defineProps<{ open: boolean }>();
@@ -74,6 +75,10 @@ async function applyBarcode(raw: string) {
     if (!name.value.trim()) {
       name.value = lookup.product?.name || lookup.catalog?.name || '';
     }
+    // Prefill the place that will be stored when this product already exists.
+    if (lookup.product?.defaultContainerId) {
+      containerId.value = lookup.product.defaultContainerId;
+    }
   } catch {
     /* keep typed/scanned barcode; name stays editable */
   } finally {
@@ -100,7 +105,8 @@ async function submit() {
     if (trimmed) body.name = trimmed;
     if (code) body.barcode = code;
     if (expiresOn.value) body.expiresOn = expiresOn.value;
-    if (containerId.value) body.containerId = containerId.value;
+    // Always send place: null = unplaced, id = that container (matches the picker).
+    body.containerId = containerId.value || null;
     await api('/stock/add', { method: 'POST', json: body });
     remember(containerId.value || null);
     const label = trimmed || code;
@@ -187,6 +193,7 @@ async function submit() {
       <label>
         {{ t('app.expiry') }}
         <input v-model="expiresOn" type="date" />
+        <ExpiryChips v-model="expiresOn" />
       </label>
       <label>
         {{ t('app.addTo') }}

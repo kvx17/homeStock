@@ -1,5 +1,6 @@
 import { Collection, Db } from 'mongodb';
 import type {
+  ApiTokenDoc,
   AuditEventDoc,
   CatalogProductDoc,
   ContainerDoc,
@@ -28,6 +29,7 @@ export function cols(db: Db) {
     households: db.collection<HouseholdDoc>('households'),
     memberships: db.collection<MembershipDoc>('memberships'),
     sessions: db.collection<SessionDoc>('sessions'),
+    apiTokens: db.collection<ApiTokenDoc>('apiTokens'),
     invites: db.collection<InviteDoc>('invites'),
     rooms: db.collection<RoomDoc>('rooms'),
     containers: db.collection<ContainerDoc>('containers'),
