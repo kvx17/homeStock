@@ -34,6 +34,7 @@ const sectionTitle = computed(() => {
     return t('app.house');
   }
   if (name === 'map') return t('app.map');
+  if (name === 'markets') return t('app.markets');
   if (name === 'search') return t('app.search');
   if (name === 'settings') return t('app.settings');
   if (name === 'admin') return t('app.admin');
@@ -113,6 +114,14 @@ async function onHouseholdChange(e: Event) {
         :class="{ 'router-link-active': route.name === 'map' }"
       >
         {{ t('app.map') }}
+      </RouterLink>
+      <RouterLink
+        to="/markets"
+        active-class=""
+        exact-active-class=""
+        :class="{ 'router-link-active': route.name === 'markets' }"
+      >
+        {{ t('app.markets') }}
       </RouterLink>
       <RouterLink
         to="/search"

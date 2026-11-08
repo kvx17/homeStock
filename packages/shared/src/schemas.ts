@@ -3,7 +3,6 @@ import {
   API_TOKEN_SCOPES,
   CONTAINER_KINDS,
   FIELD_TYPES,
-  MARKET_KINDS,
   MEMBERSHIP_ROLES,
   MOVEMENT_TYPES,
   STOCK_UNITS,
@@ -96,11 +95,17 @@ export const updateHouseholdSchema = z
     name: z.string().min(1).max(80).optional(),
     timezone: z.string().min(1).max(80).optional(),
     locale: z.enum(['sk', 'en']).optional(),
+    customMarketKinds: z.array(z.string().min(1).max(40)).max(40).optional(),
   })
   .strict()
-  .refine((d) => d.name !== undefined || d.timezone !== undefined || d.locale !== undefined, {
-    message: 'At least one field required',
-  });
+  .refine(
+    (d) =>
+      d.name !== undefined ||
+      d.timezone !== undefined ||
+      d.locale !== undefined ||
+      d.customMarketKinds !== undefined,
+    { message: 'At least one field required' },
+  );
 
 export const inviteCreateSchema = z
   .object({
@@ -207,6 +212,34 @@ export const fieldDefinitionSchema = z
   })
   .strict();
 
+/** Update field definition — key is immutable after create. */
+export const updateFieldDefinitionSchema = z
+  .object({
+    label: z.string().min(1).max(80).optional(),
+    type: z.enum(FIELD_TYPES).optional(),
+    options: z.array(z.string().min(1).max(80)).max(50).optional().nullable(),
+    unit: z.string().max(20).optional().nullable(),
+    showInTable: z.boolean().optional(),
+    appliesTo: z
+      .object({
+        mode: z.enum(['all', 'container', 'tag']),
+        containerId: objectIdSchema.optional(),
+        tag: z.string().optional(),
+      })
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (d) =>
+      d.label !== undefined ||
+      d.type !== undefined ||
+      d.options !== undefined ||
+      d.unit !== undefined ||
+      d.showInTable !== undefined ||
+      d.appliesTo !== undefined,
+    { message: 'At least one field required' },
+  );
+
 export const createItemSchema = z
   .object({
     containerId: objectIdSchema,
@@ -228,16 +261,30 @@ export const updateItemSchema = z
   })
   .strict();
 
+const marketKindSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .transform((s) => s.toLowerCase());
+
 export const createMarketSchema = z
   .object({
     name: z.string().min(1).max(80),
-    kind: z.enum(MARKET_KINDS).default('grocery'),
+    kind: marketKindSchema.default('supermarket'),
     presetKey: z.string().max(40).optional(),
     active: z.boolean().default(true),
   })
   .strict();
 
-export const updateMarketSchema = createMarketSchema.partial().strict();
+export const updateMarketSchema = z
+  .object({
+    name: z.string().min(1).max(80).optional(),
+    kind: marketKindSchema.optional(),
+    presetKey: z.string().max(40).optional().nullable(),
+    active: z.boolean().optional(),
+  })
+  .strict();
 
 export const createProductSchema = z
   .object({

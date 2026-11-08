@@ -64,6 +64,46 @@ export class ItemsService {
     return doc;
   }
 
+  async updateFieldDefinition(
+    scope: HouseholdScope,
+    id: ObjectId,
+    input: {
+      label?: string;
+      type?: FieldType;
+      options?: string[] | null;
+      unit?: string | null;
+      showInTable?: boolean;
+      appliesTo?: {
+        mode: 'all' | 'container' | 'tag';
+        containerId?: string;
+        tag?: string;
+      };
+    },
+  ) {
+    const set: Record<string, unknown> = { updatedAt: new Date() };
+    if (input.label !== undefined) set.label = input.label;
+    if (input.type !== undefined) set.type = input.type;
+    if (input.options !== undefined) set.options = input.options ?? undefined;
+    if (input.unit !== undefined) set.unit = input.unit || undefined;
+    if (input.showInTable !== undefined) set.showInTable = input.showInTable;
+    if (input.appliesTo !== undefined) {
+      set.appliesTo = {
+        mode: input.appliesTo.mode,
+        containerId: input.appliesTo.containerId
+          ? new ObjectId(input.appliesTo.containerId)
+          : undefined,
+        tag: input.appliesTo.tag,
+      };
+    }
+    const res = await this.c().fieldDefinitions.findOneAndUpdate(
+      { _id: id, householdId: scope.householdId },
+      { $set: set },
+      { returnDocument: 'after' },
+    );
+    if (!res) notFound('Field');
+    return res;
+  }
+
   async deleteFieldDefinition(scope: HouseholdScope, id: ObjectId) {
     const res = await this.c().fieldDefinitions.deleteOne({
       _id: id,

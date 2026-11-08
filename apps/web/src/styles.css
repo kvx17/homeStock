@@ -515,6 +515,9 @@ table.data th { background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev)); p
   color: var(--white);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--black) 35%, transparent);
 }
+.toast.is-error {
+  background: color-mix(in srgb, var(--danger) 85%, var(--prussian));
+}
 .toast button {
   min-height: 40px;
   border-color: color-mix(in srgb, var(--white) 30%, transparent);
@@ -917,6 +920,14 @@ html:not(.dark) .place-picker-option.selected {
   min-width: 0;
   width: 100%;
 }
+.food-chrome {
+  width: 100%;
+  min-width: 0;
+}
+.product-card.is-active {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .pane-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1055,14 +1066,32 @@ html:not(.dark) .place-picker-option.selected {
     grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
     align-items: start;
   }
+  .food-split {
+    grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .food-split > .food-chrome {
+    grid-column: 1 / -1;
+  }
+  .food-split > .pane-list,
+  .food-split > .pane-detail {
+    align-self: start;
+    width: 100%;
+  }
+  .food-split > .pane-detail {
+    min-height: 100%;
+  }
   .pane-detail {
     min-height: 12rem;
   }
   .pane-detail-empty {
     display: grid;
     place-items: center;
-    min-height: 12rem;
+    min-height: min(28rem, 60vh);
     color: var(--muted);
+  }
+  .food-split .pane-detail-empty {
+    min-height: min(32rem, 70vh);
   }
   .search-results {
     grid-template-columns: 1fr 1fr;
@@ -1089,8 +1118,10 @@ html:not(.dark) .place-picker-option.selected {
 /* Nested list+detail: on handheld hide list when a child is open */
 .split-pane.has-child .pane-list { display: none; }
 .split-pane.has-child .pane-detail { display: block; }
+.split-pane.has-child .food-chrome { display: none; }
 @media (min-width: 1024px) and (min-height: 820px) {
   .split-pane.has-child .pane-list { display: block; }
+  .split-pane.has-child .food-chrome { display: grid; }
 }
 
 /* Stack data tables into cards on narrow screens */

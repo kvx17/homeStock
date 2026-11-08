@@ -19,6 +19,8 @@ const filter = ref<'all' | 'food' | 'expiring'>('all');
 const search = ref('');
 let cy: cytoscape.Core | null = null;
 let lastData: any = null;
+/** Collapsed compound node ids (rooms / containers / food-group). */
+const collapsedIds = new Set<string>();
 
 function token(name: string, fallback: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -271,7 +273,7 @@ async function render() {
           'text-halign': 'center',
           'font-size': '13px',
           'font-weight': 700,
-          padding: '28px',
+          padding: '40px',
           'border-width': 1,
           'border-color': alabaster,
         },
@@ -287,7 +289,7 @@ async function render() {
           'text-halign': 'center',
           'font-size': '12px',
           'font-weight': 600,
-          padding: '22px',
+          padding: '32px',
           'border-width': 1,
           'border-color': orange,
         },
@@ -331,7 +333,7 @@ async function render() {
           'text-halign': 'center',
           'font-size': '13px',
           'font-weight': 700,
-          padding: '24px',
+          padding: '36px',
         },
       },
       {
@@ -344,6 +346,7 @@ async function render() {
           label: 'data(label)',
           'text-valign': 'top',
           color: text,
+          padding: '36px',
         },
       },
       {
@@ -363,14 +366,93 @@ async function render() {
           opacity: 0.18,
         },
       },
+      {
+        selector: '.collapsed',
+        style: {
+          padding: '18px',
+          'font-style': 'italic',
+        },
+      },
     ],
-    layout: { name: 'cose-bilkent', idealEdgeLength: 60, nestingFactor: 0.9 } as any,
+    layout: {
+      name: 'cose-bilkent',
+      idealEdgeLength: 140,
+      nestingFactor: 0.2,
+      nodeRepulsion: 12000,
+      gravity: 0.2,
+      tile: true,
+      padding: 48,
+      animate: false,
+    } as any,
     userZoomingEnabled: true,
     userPanningEnabled: true,
     boxSelectionEnabled: false,
   });
+
+  function applyCollapseState() {
+    if (!cy) return;
+    cy.batch(() => {
+      cy!.nodes().style('display', 'element');
+      cy!.nodes().forEach((n) => {
+        const id = n.id();
+        const isCompound =
+          n.data('type') === 'room' ||
+          n.data('type') === 'container' ||
+          n.data('type') === 'food-group';
+        if (!isCompound) return;
+        const base = String(n.data('baseLabel') || n.data('label') || '');
+        if (!n.data('baseLabel')) n.data('baseLabel', base.replace(/^▸\s*/, ''));
+        if (collapsedIds.has(id)) {
+          n.addClass('collapsed');
+          n.data('label', `▸ ${n.data('baseLabel')}`);
+        } else {
+          n.removeClass('collapsed');
+          n.data('label', n.data('baseLabel'));
+        }
+      });
+      for (const id of collapsedIds) {
+        const n = cy!.getElementById(id);
+        if (n.nonempty()) n.descendants().style('display', 'none');
+      }
+    });
+  }
+
+  function relayout() {
+    if (!cy) return;
+    cy.layout({
+      name: 'cose-bilkent',
+      idealEdgeLength: 140,
+      nestingFactor: 0.2,
+      nodeRepulsion: 12000,
+      gravity: 0.2,
+      tile: true,
+      padding: 48,
+      animate: false,
+    } as any).run();
+  }
+
+  applyCollapseState();
+
   cy.on('tap', 'node', (evt) => {
-    const href = evt.target.data('href');
+    const node = evt.target;
+    const type = node.data('type');
+    const isCompound = type === 'room' || type === 'container' || type === 'food-group';
+    // Double-tap a room/container opens it; single tap collapses/expands.
+    if (isCompound) {
+      if (evt.originalEvent && (evt.originalEvent as MouseEvent).detail === 2) {
+        const href = node.data('href');
+        if (href) router.push(href);
+        return;
+      }
+      const id = node.id();
+      if (collapsedIds.has(id)) collapsedIds.delete(id);
+      else collapsedIds.add(id);
+      applyCollapseState();
+      relayout();
+      applySearch();
+      return;
+    }
+    const href = node.data('href');
     if (href) router.push(href);
   });
   applySearch();
@@ -417,6 +499,7 @@ onBeforeUnmount(() => cy?.destroy());
       <span class="legend-item"><span class="legend-swatch item" />{{ t('app.items') }}</span>
       <span class="legend-item"><span class="legend-swatch food" />{{ t('app.mapFood') }}</span>
     </div>
+    <p class="muted fine">{{ t('app.mapCollapseHint') }}</p>
     <div id="cy" ref="el" />
   </div>
 </template>

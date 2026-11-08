@@ -43,6 +43,7 @@ export const router = createRouter({
       ],
     },
     { path: '/map', name: 'map', component: () => import('./views/MapView.vue') },
+    { path: '/markets', name: 'markets', component: () => import('./views/MarketsView.vue') },
     { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
     { path: '/scan', name: 'scan', component: () => import('./views/ScanView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },

@@ -25,10 +25,13 @@ const newUserMustChange = ref(true);
 const members = ref<any[]>([]);
 const audit = ref<any[]>([]);
 const fields = ref<any[]>([]);
+const editingFieldId = ref<string | null>(null);
 const fieldLabel = ref('');
 const fieldKey = ref('');
 const fieldType = ref('text');
 const fieldOptions = ref('');
+const fieldUnit = ref('');
+const fieldShowInTable = ref(true);
 const fieldAppliesMode = ref<'all' | 'container' | 'tag'>('all');
 const fieldAppliesTag = ref('');
 const msg = ref('');
@@ -114,46 +117,90 @@ async function saveHousehold() {
   }
 }
 
-async function addField() {
+function resetFieldForm() {
+  editingFieldId.value = null;
+  fieldLabel.value = '';
+  fieldKey.value = '';
+  fieldType.value = 'text';
+  fieldOptions.value = '';
+  fieldUnit.value = '';
+  fieldShowInTable.value = true;
+  fieldAppliesMode.value = 'all';
+  fieldAppliesTag.value = '';
+}
+
+function beginEditField(f: any) {
+  editingFieldId.value = f.id;
+  fieldLabel.value = f.label || '';
+  fieldKey.value = f.key || '';
+  fieldType.value = f.type || 'text';
+  fieldOptions.value = Array.isArray(f.options) ? f.options.join(', ') : '';
+  fieldUnit.value = f.unit || '';
+  fieldShowInTable.value = f.showInTable !== false;
+  fieldAppliesMode.value = f.appliesTo?.mode === 'tag' ? 'tag' : 'all';
+  fieldAppliesTag.value = f.appliesTo?.tag || '';
+}
+
+function fieldPayload() {
+  const options =
+    fieldType.value === 'select' || fieldType.value === 'multiselect'
+      ? fieldOptions.value
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
+  const appliesTo =
+    fieldAppliesMode.value === 'tag'
+      ? { mode: 'tag' as const, tag: fieldAppliesTag.value.trim() }
+      : { mode: 'all' as const };
+  return {
+    label: fieldLabel.value,
+    type: fieldType.value,
+    options,
+    unit: fieldUnit.value.trim() || null,
+    showInTable: fieldShowInTable.value,
+    appliesTo,
+  };
+}
+
+async function saveField() {
   err.value = '';
+  msg.value = '';
   try {
-    const options =
-      fieldType.value === 'select' || fieldType.value === 'multiselect'
-        ? fieldOptions.value
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : undefined;
-    const appliesTo =
-      fieldAppliesMode.value === 'tag'
-        ? { mode: 'tag' as const, tag: fieldAppliesTag.value.trim() }
-        : { mode: fieldAppliesMode.value };
-    await api('/fields', {
-      method: 'POST',
-      json: {
-        key: fieldKey.value || fieldKeyFromLabel(fieldLabel.value),
-        label: fieldLabel.value,
-        type: fieldType.value,
-        options,
-        showInTable: true,
-        appliesTo,
-      },
-    });
-    fieldLabel.value = '';
-    fieldKey.value = '';
-    fieldOptions.value = '';
-    fieldAppliesMode.value = 'all';
-    fieldAppliesTag.value = '';
+    if (editingFieldId.value) {
+      await api(`/fields/${editingFieldId.value}`, {
+        method: 'PATCH',
+        json: fieldPayload(),
+      });
+    } else {
+      await api('/fields', {
+        method: 'POST',
+        json: {
+          key: fieldKey.value || fieldKeyFromLabel(fieldLabel.value),
+          ...fieldPayload(),
+          unit: fieldUnit.value.trim() || undefined,
+        },
+      });
+    }
+    resetFieldForm();
     fields.value = await api('/fields');
+    msg.value = t('app.saved');
   } catch (e) {
-    err.value = e instanceof ApiError ? e.message : t('app.loginFailed');
+    err.value = e instanceof ApiError ? e.message : t('app.saveFailed');
   }
 }
 
 async function removeField(id: string) {
   if (!window.confirm(t('app.confirmDelete'))) return;
-  await api(`/fields/${id}`, { method: 'DELETE' });
-  fields.value = await api('/fields');
+  err.value = '';
+  try {
+    await api(`/fields/${id}`, { method: 'DELETE' });
+    if (editingFieldId.value === id) resetFieldForm();
+    fields.value = await api('/fields');
+    msg.value = t('app.saved');
+  } catch (e) {
+    err.value = e instanceof ApiError ? e.message : t('app.saveFailed');
+  }
 }
 
 async function changePassword() {
@@ -457,11 +504,28 @@ const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOf
             <option>select</option>
             <option>multiselect</option>
           </select>
-          <button type="button" @click="addField">{{ t('app.add') }}</button>
         </div>
+        <label v-if="!editingFieldId">
+          {{ t('app.fieldKey') }}
+          <input
+            v-model="fieldKey"
+            :placeholder="t('app.fieldKeyHint')"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+        </label>
+        <p v-else class="muted fine">{{ t('app.fieldKey') }}: {{ fieldKey }}</p>
         <label v-if="fieldType === 'select' || fieldType === 'multiselect'">
           {{ t('app.fieldOptions') }}
           <input v-model="fieldOptions" :placeholder="t('app.fieldOptionsHint')" />
+        </label>
+        <label>
+          {{ t('app.unit') }}
+          <input v-model="fieldUnit" :placeholder="t('app.unit')" />
+        </label>
+        <label class="row" style="gap: 0.5rem">
+          <input v-model="fieldShowInTable" type="checkbox" />
+          {{ t('app.showInTable') }}
         </label>
         <label>
           {{ t('app.appliesTo') }}
@@ -474,6 +538,14 @@ const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOf
           {{ t('app.tags') }}
           <input v-model="fieldAppliesTag" :placeholder="t('app.tags')" />
         </label>
+        <div class="row">
+          <button class="primary" type="button" @click="saveField">
+            {{ editingFieldId ? t('app.save') : t('app.add') }}
+          </button>
+          <button v-if="editingFieldId" type="button" @click="resetFieldForm">
+            {{ t('app.cancel') }}
+          </button>
+        </div>
         <div v-for="f in fields" :key="f.id" class="row">
           <span class="flex-1"
             >{{ f.label }}
@@ -482,6 +554,7 @@ const darkLabel = computed(() => (darkOn.value ? t('app.darkOn') : t('app.darkOf
               }}<template v-if="f.options?.length"> · {{ f.options.join(', ') }}</template>)</span
             ></span
           >
+          <button type="button" @click="beginEditField(f)">{{ t('app.edit') }}</button>
           <button class="danger" type="button" @click="removeField(f.id)">
             {{ t('app.delete') }}
           </button>

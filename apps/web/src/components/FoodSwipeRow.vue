@@ -35,6 +35,7 @@ export type FoodProductRow = {
 const props = defineProps<{
   product: FoodProductRow;
   busy?: boolean;
+  active?: boolean;
   reducedMotion?: boolean;
 }>();
 
@@ -73,7 +74,7 @@ const frontStyle = computed(() =>
       {{ marked ? t('app.removeFromBuy') : t('app.toBuy') }}
     </div>
     <div class="swipe-front" :style="frontStyle">
-      <div class="card row product-card" :class="{ 'is-to-buy': marked }">
+      <div class="card row product-card" :class="{ 'is-to-buy': marked, 'is-active': active }">
         <RouterLink class="row flex-1 product-card-link" :to="`/food/products/${product.id}`">
           <img
             v-if="product.coverMediaId"

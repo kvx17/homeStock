@@ -4,7 +4,6 @@ import type {
   CATALOG_SOURCES,
   CONTAINER_KINDS,
   FIELD_TYPES,
-  MARKET_KINDS,
   MEMBERSHIP_ROLES,
   MOVEMENT_TYPES,
   STOCK_UNITS,
@@ -13,7 +12,8 @@ import type {
 export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
 export type ContainerKind = (typeof CONTAINER_KINDS)[number];
 export type FieldType = (typeof FIELD_TYPES)[number];
-export type MarketKind = (typeof MARKET_KINDS)[number];
+/** Built-in or household-custom market category (e.g. supermarket, pharmacy). */
+export type MarketKind = string;
 export type StockUnit = (typeof STOCK_UNITS)[number];
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
 export type CatalogSource = (typeof CATALOG_SOURCES)[number];
@@ -49,6 +49,8 @@ export interface HouseholdDoc {
   timezone: string;
   currency: 'EUR';
   locale: 'sk' | 'en';
+  /** Extra market categories beyond built-in MARKET_KINDS. */
+  customMarketKinds?: string[];
   schemaVersion: number;
   createdAt: Date;
   updatedAt: Date;

@@ -7,6 +7,7 @@ import ExpiryChips from '../components/ExpiryChips.vue';
 import PlacePicker from '../components/PlacePicker.vue';
 import ProductFacts, { type ProductFactPatch } from '../components/ProductFacts.vue';
 import { useRecentContainers } from '../composables/useRecentContainers';
+import { useToast } from '../composables/useToast';
 
 const route = useRoute();
 const { t } = useI18n();
@@ -28,7 +29,7 @@ const queryMsg = ref('');
 const showCatalog = ref(false);
 const busyLot = ref<string | null>(null);
 const adding = ref(false);
-const toast = ref('');
+const { toast, showOk, showError } = useToast();
 const editingName = ref(false);
 const nameDraft = ref('');
 const nameError = ref('');
@@ -111,11 +112,9 @@ async function saveLot(lotId: string) {
     });
     remember(nextContainer);
     await load();
+    showOk(t('app.saved'));
   } catch (e) {
-    toast.value = e instanceof Error ? e.message : String(e);
-    window.setTimeout(() => {
-      toast.value = '';
-    }, 3500);
+    showError(e instanceof Error ? e.message : String(e));
     syncLotDrafts();
   } finally {
     busyLot.value = null;
@@ -123,11 +122,16 @@ async function saveLot(lotId: string) {
 }
 
 async function saveDefaultPlace() {
-  await api(`/products/${route.params.id}`, {
-    method: 'PATCH',
-    json: { defaultContainerId: defaultContainerId.value || null },
-  });
-  await load();
+  try {
+    await api(`/products/${route.params.id}`, {
+      method: 'PATCH',
+      json: { defaultContainerId: defaultContainerId.value || null },
+    });
+    await load();
+    showOk(t('app.saved'));
+  } catch (e) {
+    showError(e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function toggleMarket(marketId: string) {
@@ -143,24 +147,28 @@ async function toggleMarket(marketId: string) {
       json: { marketIds: next },
     });
     if (data.value?.product) data.value.product.marketIds = next;
+    showOk(t('app.saved'));
   } catch (e) {
     selectedMarketIds.value = [...(data.value?.product?.marketIds ?? [])];
-    toast.value = e instanceof Error ? e.message : String(e);
-    window.setTimeout(() => {
-      toast.value = '';
-    }, 3500);
+    showError(e instanceof Error ? e.message : String(e));
   } finally {
     savingMarkets.value = false;
   }
 }
 
 async function saveFacts(patch: ProductFactPatch) {
-  await api(`/products/${route.params.id}`, {
-    method: 'PATCH',
-    json: patch,
-  });
-  // Reload so catalog visibility stays in sync after clears / suppress.
-  await load();
+  try {
+    await api(`/products/${route.params.id}`, {
+      method: 'PATCH',
+      json: patch,
+    });
+    // Reload so catalog visibility stays in sync after clears / suppress.
+    await load();
+    showOk(t('app.saved'));
+  } catch (e) {
+    showError(e instanceof Error ? e.message : String(e));
+    throw e;
+  }
 }
 
 async function beginNameEdit() {
@@ -229,10 +237,7 @@ async function removeFetched() {
       }
     }
     await api(`/products/${route.params.id}`, { method: 'PATCH', json: patch });
-    toast.value = t('app.fetchedRemoved');
-    window.setTimeout(() => {
-      toast.value = '';
-    }, 3000);
+    showOk(t('app.fetchedRemoved'));
     await load();
   } finally {
     removingFetched.value = false;
@@ -256,13 +261,12 @@ async function addStock(lot?: {
     if (lot?.expiresOn) body.expiresOn = lot.expiresOn;
     if (lot?.containerId) body.containerId = lot.containerId;
     await api('/stock/add', { method: 'POST', json: body });
-    toast.value = t('app.addedStock', {
-      qty: lot ? 1 : qty.value,
-      name: data.value?.product?.name || '',
-    });
-    window.setTimeout(() => {
-      toast.value = '';
-    }, 3000);
+    showOk(
+      t('app.addedStock', {
+        qty: lot ? 1 : qty.value,
+        name: data.value?.product?.name || '',
+      }),
+    );
     await load();
   } finally {
     adding.value = false;
@@ -596,8 +600,8 @@ async function pushQuery() {
       <div v-if="!prices.length" class="muted">{{ t('app.empty') }}</div>
     </section>
 
-    <div v-if="toast" class="toast">
-      <span class="flex-1">{{ toast }}</span>
+    <div v-if="toast" class="toast" :class="{ 'is-error': toast.tone === 'error' }">
+      <span class="flex-1">{{ toast.message }}</span>
     </div>
   </div>
   <div v-else class="muted">{{ t('app.loading') }}</div>

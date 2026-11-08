@@ -3,10 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ApiError, api, mediaUrl, resizeImage, uploadMedia } from '../api';
+import { useToast } from '../composables/useToast';
 
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
+const { toast, showOk, showError } = useToast();
 const item = ref<any>(null);
 const fields = ref<any[]>([]);
 const media = ref<any[]>([]);
@@ -74,8 +76,11 @@ async function save() {
       },
     });
     await load();
+    showOk(t('app.saved'));
   } catch (e) {
-    err.value = e instanceof ApiError ? e.message : String(e);
+    const message = e instanceof ApiError ? e.message : String(e);
+    err.value = message;
+    showError(message);
   }
 }
 
@@ -214,6 +219,10 @@ async function writeNfc() {
     <div class="row">
       <button v-if="nfcOk" @click="writeNfc">{{ t('app.nfcWrite') }}</button>
       <RouterLink :to="`/labels?code=${item.publicCode}`">{{ t('app.printLabels') }}</RouterLink>
+    </div>
+
+    <div v-if="toast" class="toast" :class="{ 'is-error': toast.tone === 'error' }">
+      <span class="flex-1">{{ toast.message }}</span>
     </div>
   </div>
 </template>

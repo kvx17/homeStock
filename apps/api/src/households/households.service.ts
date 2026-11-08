@@ -453,13 +453,23 @@ export class HouseholdsService {
   async update(
     actor: AuthUser,
     householdId: ObjectId,
-    input: { name?: string; timezone?: string; locale?: 'sk' | 'en' },
+    input: {
+      name?: string;
+      timezone?: string;
+      locale?: 'sk' | 'en';
+      customMarketKinds?: string[];
+    },
   ) {
     await this.assertHouseholdAdmin(actor, householdId);
     const set: Record<string, unknown> = { updatedAt: new Date() };
     if (input.name !== undefined) set.name = input.name;
     if (input.timezone !== undefined) set.timezone = input.timezone;
     if (input.locale !== undefined) set.locale = input.locale;
+    if (input.customMarketKinds !== undefined) {
+      set.customMarketKinds = [
+        ...new Set(input.customMarketKinds.map((k) => k.trim().toLowerCase()).filter(Boolean)),
+      ];
+    }
     const res = await this.c().households.findOneAndUpdate(
       { _id: householdId },
       { $set: set },

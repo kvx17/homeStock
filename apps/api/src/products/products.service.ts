@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
-import { SCHEMA_VERSION, buildSearchText, coerceBarcode, normalizeBarcode } from '@homestock/shared';
+import {
+  SCHEMA_VERSION,
+  buildSearchText,
+  coerceBarcode,
+  foldDiacritics,
+  normalizeBarcode,
+} from '@homestock/shared';
 import { cols } from '../database/collections';
 import { getDb } from '../database/mongo';
 import { conflict, notFound } from '../common/errors';
@@ -341,7 +347,10 @@ export class ProductsService {
         ? new ObjectId(input.defaultContainerId)
         : null,
       coverMediaId: null,
-      marketIds: await this.resolveMarketIds(scope, input.marketIds),
+      marketIds: this.mergeMarketIds(
+        await this.resolveMarketIds(scope, input.marketIds),
+        await this.marketsMatchingBrand(scope, filled.brand),
+      ),
       searchText: buildSearchText(
         filled.name,
         filled.brand,
@@ -375,6 +384,35 @@ export class ProductsService {
       .toArray();
     if (found.length !== objectIds.length) notFound('Market');
     return objectIds;
+  }
+
+  /** When brand equals a market name (diacritic-insensitive), return that market id. */
+  private async marketsMatchingBrand(
+    scope: HouseholdScope,
+    brand: string | null | undefined,
+  ): Promise<ObjectId[]> {
+    const needle = foldDiacritics((brand ?? '').trim()).toLowerCase();
+    if (!needle) return [];
+    const markets = await this.c()
+      .markets.find({ householdId: scope.householdId, active: true })
+      .project({ _id: 1, name: 1 })
+      .toArray();
+    return markets
+      .filter((m) => foldDiacritics(m.name).toLowerCase() === needle)
+      .map((m) => m._id);
+  }
+
+  private mergeMarketIds(existing: ObjectId[], extra: ObjectId[]): ObjectId[] {
+    const seen = new Set(existing.map((id) => id.toHexString()));
+    const out = [...existing];
+    for (const id of extra) {
+      const hex = id.toHexString();
+      if (!seen.has(hex)) {
+        seen.add(hex);
+        out.push(id);
+      }
+    }
+    return out;
   }
 
   async update(
@@ -451,6 +489,13 @@ export class ProductsService {
     }
     const name = (set.name as string) ?? current!.name;
     const brand = (input.brand !== undefined ? set.brand : current!.brand) as string | null | undefined;
+    // Brand matching a market name → auto-assign that market (unless marketIds was set explicitly).
+    if (input.brand !== undefined && input.marketIds === undefined) {
+      const matched = await this.marketsMatchingBrand(scope, brand);
+      if (matched.length) {
+        set.marketIds = this.mergeMarketIds(current!.marketIds ?? [], matched);
+      }
+    }
     const barcode = (input.barcode !== undefined ? set.barcode : current!.barcode) as
       | string
       | null

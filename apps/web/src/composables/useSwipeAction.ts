@@ -16,7 +16,9 @@ export function useSwipeAction(
 
   function onPointerDown(e: PointerEvent) {
     if (unref(opts?.disabled)) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Mouse clicks must reach nested links; swipe is touch/pen only.
+    if (e.pointerType === 'mouse') return;
+    if (e.button !== 0) return;
     active = true;
     dragging.value = true;
     axis = null;

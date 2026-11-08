@@ -43,18 +43,28 @@ export const STOCK_UNITS = ['piece', 'g', 'ml', 'kg', 'l'] as const;
 
 export const MOVEMENT_TYPES = ['add', 'consume', 'adjust', 'waste', 'move'] as const;
 
-export const MARKET_KINDS = ['grocery', 'pharmacy', 'other'] as const;
+/** Built-in market categories shown in the Markets UI (custom kinds may also be stored). */
+export const MARKET_KINDS = [
+  'supermarket',
+  'pharmacy',
+  'drugstore',
+  'specialty',
+  'other',
+] as const;
+
+/** Legacy kind values still accepted from older households. */
+export const LEGACY_MARKET_KINDS = ['grocery'] as const;
 
 export const MARKET_PRESETS = [
-  { key: 'billa', name: 'Billa', kind: 'grocery' as const },
-  { key: 'kaufland', name: 'Kaufland', kind: 'grocery' as const },
-  { key: 'lidl', name: 'Lidl', kind: 'grocery' as const },
-  { key: 'tesco', name: 'Tesco', kind: 'grocery' as const },
-  { key: 'coop', name: 'Coop Jednota', kind: 'grocery' as const },
-  { key: 'dm', name: 'dm', kind: 'pharmacy' as const },
+  { key: 'billa', name: 'Billa', kind: 'supermarket' as const },
+  { key: 'kaufland', name: 'Kaufland', kind: 'supermarket' as const },
+  { key: 'lidl', name: 'Lidl', kind: 'supermarket' as const },
+  { key: 'tesco', name: 'Tesco', kind: 'supermarket' as const },
+  { key: 'coop', name: 'Coop Jednota', kind: 'supermarket' as const },
+  { key: 'dm', name: 'dm', kind: 'drugstore' as const },
   { key: 'drmax', name: 'Dr. Max', kind: 'pharmacy' as const },
-  { key: '101', name: '101 Drogérie', kind: 'pharmacy' as const },
-  { key: 'teta', name: 'Teta', kind: 'pharmacy' as const },
+  { key: '101', name: '101 Drogérie', kind: 'drugstore' as const },
+  { key: 'teta', name: 'Teta', kind: 'drugstore' as const },
 ] as const;
 
 export const CATALOG_SOURCES = [

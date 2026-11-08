@@ -62,6 +62,13 @@ export class FoodController {
     return serialize(await this.markets.list(scope(req)));
   }
 
+  @Get('markets/kinds')
+  @Auth()
+  @RequireScopes('read')
+  async listMarketKinds(@Req() req: AuthedRequest) {
+    return this.markets.listKinds(scope(req));
+  }
+
   @Post('markets')
   @Auth('admin')
   async createMarket(

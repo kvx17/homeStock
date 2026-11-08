@@ -284,7 +284,7 @@ function consumeAll() {
 }
 
 async function createMarket() {
-  await api('/markets', { method: 'POST', json: { name: marketName.value, kind: 'grocery' } });
+  await api('/markets', { method: 'POST', json: { name: marketName.value, kind: 'supermarket' } });
   marketName.value = '';
   showMarket.value = false;
   await load();
@@ -379,8 +379,8 @@ async function saveFromCatalog(hit: CatalogHit) {
 </script>
 
 <template>
-  <div class="split-pane" :class="{ 'has-child': hasChild }">
-    <div class="pane-list stack">
+  <div class="split-pane food-split" :class="{ 'has-child': hasChild }">
+    <div class="food-chrome stack">
       <div class="pane-toolbar">
         <h2 class="page-title page-heading-hidden">{{ t('app.food') }}</h2>
         <button class="primary" type="button" @click="openCreateProduct">
@@ -447,13 +447,16 @@ async function saveFromCatalog(hit: CatalogHit) {
           </select>
         </label>
       </div>
+    </div>
 
+    <div class="pane-list stack">
       <section v-if="listMode === 'stock'" class="stack">
         <FoodSwipeRow
           v-for="p in filteredProducts"
           :key="p.id"
           :product="p"
           :busy="busyId === p.id"
+          :active="hasChild && String(route.params.id) === p.id"
           :reduced-motion="reducedMotion"
           @toggle="toggleToBuy(p)"
           @add-one="addOneStock(p)"
@@ -469,6 +472,7 @@ async function saveFromCatalog(hit: CatalogHit) {
           v-for="item in toBuyItems"
           :key="item.id"
           class="card row product-card"
+          :class="{ 'is-active': hasChild && item.productId === String(route.params.id) }"
           :to="item.productId ? `/food/products/${item.productId}` : '/shopping'"
         >
           <div class="flex-1">

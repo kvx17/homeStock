@@ -11,6 +11,7 @@ import {
   createItemSchema,
   fieldDefinitionSchema,
   setCoverSchema,
+  updateFieldDefinitionSchema,
   updateItemSchema,
 } from '@homestock/shared';
 import { z } from 'zod';
@@ -55,6 +56,17 @@ export class ItemsController {
     @Body(new ZodPipe(fieldDefinitionSchema)) body: Parameters<ItemsService['createFieldDefinition']>[1],
   ) {
     return serialize(await this.items.createFieldDefinition(scope(req), body));
+  }
+
+  @Patch('fields/:id')
+  @Auth('admin')
+  async updateField(
+    @Req() req: AuthedRequest,
+    @Param('id') id: string,
+    @Body(new ZodPipe(updateFieldDefinitionSchema))
+    body: Parameters<ItemsService['updateFieldDefinition']>[2],
+  ) {
+    return serialize(await this.items.updateFieldDefinition(scope(req), toObjectId(id), body));
   }
 
   @Delete('fields/:id')
