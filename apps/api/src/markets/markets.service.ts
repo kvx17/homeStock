@@ -24,7 +24,10 @@ export class MarketsService {
   }
 
   /** Built-in + household custom kinds for the Markets UI dropdown. */
-  async listKinds(scope: HouseholdScope): Promise<string[]> {
+  async listKinds(scope: HouseholdScope): Promise<{
+    kinds: string[];
+    labels: Record<string, string>;
+  }> {
     const household = await this.c().households.findOne({ _id: scope.householdId });
     const custom = (household?.customMarketKinds ?? [])
       .map((k) => LEGACY_ALIASES[k] ?? k)
@@ -38,7 +41,102 @@ export class MarketsService {
       ...MARKET_KINDS,
       ...[...new Set([...custom, ...used])].filter((k) => !BUILTIN.has(k) && k !== 'grocery'),
     ];
-    return [...new Set(ordered)];
+    const labels: Record<string, string> = { ...(household?.marketKindLabels ?? {}) };
+    // Normalize grocery label onto supermarket if present.
+    if (labels.grocery && !labels.supermarket) labels.supermarket = labels.grocery;
+    return { kinds: [...new Set(ordered)], labels };
+  }
+
+  /**
+   * Rename a category: updates display label, and for custom kinds also renames the key
+   * on all markets + customMarketKinds when the slug changes.
+   */
+  async renameKind(
+    scope: HouseholdScope,
+    input: { kind: string; label: string },
+  ): Promise<{ kinds: string[]; labels: Record<string, string> }> {
+    const from = this.normalizeKind(input.kind);
+    const label = input.label.trim();
+    if (!label) notFound('Category');
+
+    const toSlug = this.normalizeKind(label);
+    const household = await this.c().households.findOne({ _id: scope.householdId });
+    const labels = { ...(household?.marketKindLabels ?? {}) };
+    const custom = [...(household?.customMarketKinds ?? [])];
+
+    if (BUILTIN.has(from) || from === 'grocery') {
+      // Built-in: keep the key, only change household display label.
+      const key = from === 'grocery' ? 'supermarket' : from;
+      labels[key] = label;
+      delete labels.grocery;
+      await this.c().households.updateOne(
+        { _id: scope.householdId },
+        { $set: { marketKindLabels: labels, updatedAt: new Date() } },
+      );
+      return this.listKinds(scope);
+    }
+
+    // Custom: update label; if slug differs, migrate markets + custom list.
+    if (toSlug !== from) {
+      if (BUILTIN.has(toSlug)) {
+        // Moving into a built-in key — just reassign markets, drop custom entry.
+        await this.c().markets.updateMany(
+          { householdId: scope.householdId, kind: from },
+          { $set: { kind: toSlug, updatedAt: new Date() } },
+        );
+        // Also migrate legacy grocery if renaming into supermarket handled above.
+        const nextCustom = custom.filter((k) => this.normalizeKind(k) !== from);
+        delete labels[from];
+        labels[toSlug] = label;
+        await this.c().households.updateOne(
+          { _id: scope.householdId },
+          {
+            $set: {
+              customMarketKinds: nextCustom,
+              marketKindLabels: labels,
+              updatedAt: new Date(),
+            },
+          },
+        );
+      } else {
+        await this.c().markets.updateMany(
+          { householdId: scope.householdId, kind: from },
+          { $set: { kind: toSlug, updatedAt: new Date() } },
+        );
+        const nextCustom = [
+          ...new Set(
+            custom
+              .map((k) => this.normalizeKind(k))
+              .filter((k) => k !== from)
+              .concat(toSlug),
+          ),
+        ].filter((k) => !BUILTIN.has(k));
+        if (labels[from]) {
+          labels[toSlug] = label;
+          delete labels[from];
+        } else {
+          labels[toSlug] = label;
+        }
+        await this.c().households.updateOne(
+          { _id: scope.householdId },
+          {
+            $set: {
+              customMarketKinds: nextCustom,
+              marketKindLabels: labels,
+              updatedAt: new Date(),
+            },
+          },
+        );
+      }
+    } else {
+      labels[from] = label;
+      await this.c().households.updateOne(
+        { _id: scope.householdId },
+        { $set: { marketKindLabels: labels, updatedAt: new Date() } },
+      );
+    }
+
+    return this.listKinds(scope);
   }
 
   private normalizeKind(kind: string): string {

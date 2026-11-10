@@ -518,12 +518,13 @@ export class StockService {
       const key = lot.productId.toHexString();
       totals.set(key, (totals.get(key) ?? 0) + lot.baseQuantity);
     }
+    // minQuantity > 0 enables home-screen low-stock notify when onHand <= threshold.
     const lowStock = products
       .filter((p) => {
-        if (!p.minQuantity) return false;
+        if (!p.minQuantity || p.minQuantity <= 0) return false;
         const totalBase = totals.get(p._id.toHexString()) ?? 0;
         const onHand = this.fromBase(totalBase, p.unit);
-        return onHand < p.minQuantity;
+        return onHand <= p.minQuantity;
       })
       .map((p) => {
         const totalBase = totals.get(p._id.toHexString()) ?? 0;

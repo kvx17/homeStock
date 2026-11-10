@@ -15,6 +15,7 @@ import {
   createProductSchema,
   priceObserveSchema,
   productQuerySchema,
+  renameMarketKindSchema,
   shoppingBoughtSchema,
   shoppingItemCreateSchema,
   shoppingItemUpdateSchema,
@@ -67,6 +68,15 @@ export class FoodController {
   @RequireScopes('read')
   async listMarketKinds(@Req() req: AuthedRequest) {
     return this.markets.listKinds(scope(req));
+  }
+
+  @Patch('markets/kinds')
+  @Auth('admin')
+  async renameMarketKind(
+    @Req() req: AuthedRequest,
+    @Body(new ZodPipe(renameMarketKindSchema)) body: { kind: string; label: string },
+  ) {
+    return this.markets.renameKind(scope(req), body);
   }
 
   @Post('markets')

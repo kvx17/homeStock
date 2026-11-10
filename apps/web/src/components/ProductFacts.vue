@@ -183,13 +183,6 @@ const fields = computed<Fact[]>(() => {
     },
   ];
   if (props.variant === 'full') {
-    const min = props.product?.minQuantity;
-    const minText =
-      typeof min === 'number' && Number.isFinite(min)
-        ? unitLabel.value
-          ? `${min} ${unitLabel.value}`
-          : String(min)
-        : '';
     rows.push(
       {
         key: 'unit',
@@ -199,16 +192,6 @@ const fields = computed<Fact[]>(() => {
         editValue: props.product?.unit || 'piece',
         editable,
         control: 'select',
-      },
-      {
-        key: 'min',
-        apiKey: 'minQuantity',
-        label: t('app.minStock'),
-        value: minText,
-        editValue: typeof min === 'number' && Number.isFinite(min) ? String(min) : '0',
-        editable,
-        control: 'number',
-        inputMode: 'decimal',
       },
       { key: 'score', label: t('app.nutriScore'), value: score.value, editValue: score.value, score: true },
       {

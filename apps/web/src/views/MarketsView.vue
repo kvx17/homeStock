@@ -19,6 +19,7 @@ const auth = useAuthStore();
 const { toast, showOk, showError } = useToast();
 const markets = ref<Market[]>([]);
 const kinds = ref<string[]>([...MARKET_KINDS]);
+const kindLabels = ref<Record<string, string>>({});
 const showForm = ref(false);
 const editingId = ref<string | null>(null);
 const name = ref('');
@@ -26,6 +27,11 @@ const kind = ref('supermarket');
 const customKind = ref('');
 const active = ref(true);
 const nameInput = useAutofocusOn(showForm);
+
+const showKindForm = ref(false);
+const editingKindKey = ref('');
+const kindName = ref('');
+const kindNameInput = useAutofocusOn(showKindForm);
 
 const isAdmin = computed(
   () => auth.user?.isSuperAdmin === true || auth.activeHousehold?.role === 'admin',
@@ -39,6 +45,7 @@ const kindChoices = computed(() => {
 const usingCustomKind = computed(() => kind.value === '__custom__');
 
 function kindLabel(k: string) {
+  if (kindLabels.value[k]) return kindLabels.value[k];
   const key = `app.marketKind.${k}`;
   const label = t(key);
   return label === key ? k : label;
@@ -47,10 +54,16 @@ function kindLabel(k: string) {
 async function load() {
   const [m, k] = await Promise.all([
     api<Market[]>('/markets'),
-    api<string[]>('/markets/kinds'),
+    api<{ kinds: string[]; labels: Record<string, string> } | string[]>('/markets/kinds'),
   ]);
   markets.value = m;
-  kinds.value = k.length ? k : [...MARKET_KINDS];
+  if (Array.isArray(k)) {
+    kinds.value = k.length ? k : [...MARKET_KINDS];
+    kindLabels.value = {};
+  } else {
+    kinds.value = k.kinds?.length ? k.kinds : [...MARKET_KINDS];
+    kindLabels.value = k.labels ?? {};
+  }
 }
 
 onMounted(load);
@@ -67,7 +80,8 @@ function openCreate() {
 function openEdit(m: Market) {
   editingId.value = m.id;
   name.value = m.name;
-  const known = kindChoices.value.includes(m.kind) ? m.kind : m.kind === 'grocery' ? 'supermarket' : m.kind;
+  const known =
+    kindChoices.value.includes(m.kind) ? m.kind : m.kind === 'grocery' ? 'supermarket' : m.kind;
   if (kindChoices.value.includes(known)) {
     kind.value = known;
     customKind.value = '';
@@ -82,6 +96,36 @@ function openEdit(m: Market) {
 function closeForm() {
   showForm.value = false;
   editingId.value = null;
+}
+
+function openEditKind(k: string) {
+  editingKindKey.value = k;
+  kindName.value = kindLabel(k);
+  showKindForm.value = true;
+}
+
+function closeKindForm() {
+  showKindForm.value = false;
+  editingKindKey.value = '';
+  kindName.value = '';
+}
+
+async function saveKind() {
+  const label = kindName.value.trim();
+  if (!label || !editingKindKey.value) return;
+  try {
+    const res = await api<{ kinds: string[]; labels: Record<string, string> }>('/markets/kinds', {
+      method: 'PATCH',
+      json: { kind: editingKindKey.value, label },
+    });
+    kinds.value = res.kinds?.length ? res.kinds : kinds.value;
+    kindLabels.value = res.labels ?? {};
+    closeKindForm();
+    await load();
+    showOk(t('app.saved'));
+  } catch (e) {
+    showError(e instanceof ApiError ? e.message : t('app.saveFailed'));
+  }
 }
 
 async function save() {
@@ -126,7 +170,12 @@ const byKind = computed(() => {
     if (!map.has(k)) map.set(k, []);
     map.get(k)!.push(m);
   }
-  return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // Include empty custom/builtin kinds that have a label but no markets yet.
+  for (const k of kinds.value) {
+    const key = k === 'grocery' ? 'supermarket' : k;
+    if (!map.has(key)) map.set(key, []);
+  }
+  return [...map.entries()].sort(([a], [b]) => kindLabel(a).localeCompare(kindLabel(b)));
 });
 </script>
 
@@ -142,7 +191,12 @@ const byKind = computed(() => {
     <p class="muted fine">{{ t('app.marketsHint') }}</p>
 
     <section v-for="[k, list] in byKind" :key="k" class="card stack">
-      <strong>{{ kindLabel(k) }}</strong>
+      <div class="row">
+        <strong class="flex-1">{{ kindLabel(k) }}</strong>
+        <button v-if="isAdmin" type="button" @click="openEditKind(k)">
+          {{ t('app.editCategory') }}
+        </button>
+      </div>
       <div v-for="m in list" :key="m.id" class="row">
         <div class="flex-1">
           <div>{{ m.name }}</div>
@@ -153,8 +207,9 @@ const byKind = computed(() => {
           <button class="danger" type="button" @click="remove(m)">{{ t('app.delete') }}</button>
         </template>
       </div>
+      <div v-if="!list.length" class="muted fine">{{ t('app.noMarketsInCategory') }}</div>
     </section>
-    <div v-if="!markets.length" class="muted">{{ t('app.empty') }}</div>
+    <div v-if="!markets.length && !kinds.length" class="muted">{{ t('app.empty') }}</div>
 
     <div v-if="showForm" class="sheet" @click.self="closeForm">
       <form class="panel stack" @submit.prevent="save">
@@ -186,6 +241,21 @@ const byKind = computed(() => {
         <div class="sheet-actions">
           <button class="primary" type="submit">{{ t('app.save') }}</button>
           <button type="button" @click="closeForm">{{ t('app.cancel') }}</button>
+        </div>
+      </form>
+    </div>
+
+    <div v-if="showKindForm" class="sheet" @click.self="closeKindForm">
+      <form class="panel stack" @submit.prevent="saveKind">
+        <h3>{{ t('app.editCategory') }}</h3>
+        <label>
+          {{ t('app.marketCategory') }}
+          <input ref="kindNameInput" v-model="kindName" required maxlength="40" />
+        </label>
+        <p class="muted fine">{{ t('app.editCategoryHint') }}</p>
+        <div class="sheet-actions">
+          <button class="primary" type="submit">{{ t('app.save') }}</button>
+          <button type="button" @click="closeKindForm">{{ t('app.cancel') }}</button>
         </div>
       </form>
     </div>

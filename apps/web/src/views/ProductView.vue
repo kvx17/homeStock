@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, mediaUrl, resizeImage, uploadMedia } from '../api';
@@ -38,6 +38,15 @@ const removingFetched = ref(false);
 const nameInput = ref<HTMLInputElement | null>(null);
 /** Per-lot draft fields for expiry / place edits. */
 const lotDrafts = ref<Record<string, { expiresOn: string; containerId: string }>>({});
+/** Low-stock home notify: enabled when minQuantity > 0; threshold defaults to 1. */
+const notifyLowStock = ref(false);
+const lowStockThreshold = ref(1);
+const savingLowStock = ref(false);
+
+const onHandQty = computed(() => {
+  const lots = data.value?.lots ?? [];
+  return lots.reduce((sum: number, lot: { quantity?: number }) => sum + (lot.quantity ?? 0), 0);
+});
 
 function containerLabel(c: any): string {
   const room = rooms.value.find((r) => r.id === c.roomId);
@@ -87,10 +96,44 @@ async function load() {
   markets.value = await api('/markets');
   defaultContainerId.value = data.value?.product?.defaultContainerId || '';
   selectedMarketIds.value = [...(data.value?.product?.marketIds ?? [])];
+  const min = Number(data.value?.product?.minQuantity ?? 0);
+  notifyLowStock.value = min > 0;
+  lowStockThreshold.value = min > 0 ? min : 1;
   syncLotDrafts();
   if (!queryText.value && data.value?.product?.name) {
     queryText.value = data.value.product.name;
   }
+}
+
+async function saveLowStockNotify() {
+  if (savingLowStock.value) return;
+  let threshold = Number(lowStockThreshold.value);
+  if (!Number.isFinite(threshold) || threshold < 1) threshold = 1;
+  lowStockThreshold.value = threshold;
+  const minQuantity = notifyLowStock.value ? threshold : 0;
+  savingLowStock.value = true;
+  try {
+    await api(`/products/${route.params.id}`, {
+      method: 'PATCH',
+      json: { minQuantity },
+    });
+    if (data.value?.product) data.value.product.minQuantity = minQuantity;
+    showOk(t('app.saved'));
+  } catch (e) {
+    const min = Number(data.value?.product?.minQuantity ?? 0);
+    notifyLowStock.value = min > 0;
+    lowStockThreshold.value = min > 0 ? min : 1;
+    showError(e instanceof Error ? e.message : String(e));
+  } finally {
+    savingLowStock.value = false;
+  }
+}
+
+function onNotifyToggle() {
+  if (notifyLowStock.value && (!lowStockThreshold.value || lowStockThreshold.value < 1)) {
+    lowStockThreshold.value = 1;
+  }
+  void saveLowStockNotify();
 }
 onMounted(load);
 watch(() => route.params.id, load);
@@ -493,6 +536,33 @@ async function pushQuery() {
           <span>{{ movementWhen(m) }}</span>
         </div>
       </div>
+    </section>
+
+    <section class="card stack">
+      <strong>{{ t('app.lowStock') }}</strong>
+      <p class="muted fine">
+        {{ t('app.lowStockNotifyHint', { onHand: onHandQty }) }}
+      </p>
+      <label class="row low-stock-notify">
+        <input
+          v-model="notifyLowStock"
+          type="checkbox"
+          :disabled="savingLowStock"
+          @change="onNotifyToggle"
+        />
+        <span>{{ t('app.notifyLowStockPrefix') }}</span>
+        <input
+          v-model.number="lowStockThreshold"
+          class="low-stock-qty"
+          type="number"
+          min="1"
+          step="1"
+          :disabled="!notifyLowStock || savingLowStock"
+          :aria-label="t('app.minStock')"
+          @change="saveLowStockNotify"
+        />
+        <span>{{ t('app.notifyLowStockSuffix') }}</span>
+      </label>
     </section>
 
     <section class="card stack">

@@ -35,7 +35,9 @@ const sectionTitle = computed(() => {
   }
   if (name === 'map') return t('app.map');
   if (name === 'markets') return t('app.markets');
-  if (name === 'search') return t('app.search');
+  if (name === 'search' || name === 'search-product' || name === 'search-catalog' || name === 'search-item') {
+    return t('app.search');
+  }
   if (name === 'settings') return t('app.settings');
   if (name === 'admin') return t('app.admin');
   if (name === 'labels') return t('app.printLabels');
@@ -127,7 +129,13 @@ async function onHouseholdChange(e: Event) {
         to="/search"
         active-class=""
         exact-active-class=""
-        :class="{ 'router-link-active': route.name === 'search' }"
+        :class="{
+          'router-link-active':
+            route.name === 'search' ||
+            route.name === 'search-product' ||
+            route.name === 'search-catalog' ||
+            route.name === 'search-item',
+        }"
       >
         {{ t('app.search') }}
       </RouterLink>
@@ -180,7 +188,13 @@ async function onHouseholdChange(e: Event) {
         class="icon-link"
         to="/search"
         :aria-label="t('app.search')"
-        :class="{ 'router-link-active': route.name === 'search' }"
+        :class="{
+          'router-link-active':
+            route.name === 'search' ||
+            route.name === 'search-product' ||
+            route.name === 'search-catalog' ||
+            route.name === 'search-item',
+        }"
       >
         <span aria-hidden="true">⌕</span>
       </RouterLink>
@@ -232,7 +246,13 @@ async function onHouseholdChange(e: Event) {
           active-class=""
           exact-active-class=""
           :aria-label="t('app.search')"
-          :class="{ 'router-link-active': route.name === 'search' }"
+          :class="{
+            'router-link-active':
+              route.name === 'search' ||
+              route.name === 'search-product' ||
+              route.name === 'search-catalog' ||
+              route.name === 'search-item',
+          }"
         >
           <span class="nav-icon" aria-hidden="true">⌕</span>
           <span class="nav-label">{{ t('app.search') }}</span>

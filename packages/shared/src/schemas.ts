@@ -286,6 +286,16 @@ export const updateMarketSchema = z
   })
   .strict();
 
+/** Rename / relabel a market category for the household. */
+export const renameMarketKindSchema = z
+  .object({
+    /** Existing kind key (e.g. supermarket, bakery). */
+    kind: marketKindSchema,
+    /** New display name; also used as the new key for custom kinds. */
+    label: z.string().trim().min(1).max(40),
+  })
+  .strict();
+
 export const createProductSchema = z
   .object({
     barcode: z.string().max(32).optional(),

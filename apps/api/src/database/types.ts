@@ -51,6 +51,8 @@ export interface HouseholdDoc {
   locale: 'sk' | 'en';
   /** Extra market categories beyond built-in MARKET_KINDS. */
   customMarketKinds?: string[];
+  /** Household display names for market kinds (built-in or custom). */
+  marketKindLabels?: Record<string, string>;
   schemaVersion: number;
   createdAt: Date;
   updatedAt: Date;

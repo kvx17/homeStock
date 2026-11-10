@@ -44,7 +44,28 @@ export const router = createRouter({
     },
     { path: '/map', name: 'map', component: () => import('./views/MapView.vue') },
     { path: '/markets', name: 'markets', component: () => import('./views/MarketsView.vue') },
-    { path: '/search', name: 'search', component: () => import('./views/SearchView.vue') },
+    {
+      path: '/search',
+      component: () => import('./views/SearchView.vue'),
+      children: [
+        { path: '', name: 'search', component: () => import('./views/EmptyPane.vue') },
+        {
+          path: 'products/:id',
+          name: 'search-product',
+          component: () => import('./views/ProductView.vue'),
+        },
+        {
+          path: 'catalog/:barcode',
+          name: 'search-catalog',
+          component: () => import('./views/CatalogPreviewView.vue'),
+        },
+        {
+          path: 'items/:id',
+          name: 'search-item',
+          component: () => import('./views/ItemView.vue'),
+        },
+      ],
+    },
     { path: '/scan', name: 'scan', component: () => import('./views/ScanView.vue') },
     { path: '/settings', name: 'settings', component: () => import('./views/SettingsView.vue') },
     { path: '/admin', name: 'admin', component: () => import('./views/AdminView.vue') },

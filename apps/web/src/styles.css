@@ -671,6 +671,16 @@ table.data th { background: color-mix(in srgb, var(--bg) 70%, var(--bg-elev)); p
 .product-facts.compact {
   margin-top: 0.45rem;
 }
+.low-stock-notify {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.5rem;
+}
+.low-stock-qty {
+  width: 4.5rem;
+  min-height: var(--tap);
+  text-align: center;
+}
 
 .product-facts .facts,
 .nutrition {
@@ -924,9 +934,13 @@ html:not(.dark) .place-picker-option.selected {
   width: 100%;
   min-width: 0;
 }
-.product-card.is-active {
+.product-card.is-active,
+.product-hit.is-active {
   border-color: var(--accent);
   box-shadow: inset 3px 0 0 var(--accent);
+}
+.search-split > .food-chrome {
+  grid-column: 1 / -1;
 }
 .pane-toolbar {
   display: flex;
@@ -1066,19 +1080,24 @@ html:not(.dark) .place-picker-option.selected {
     grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
     align-items: start;
   }
-  .food-split {
+  .food-split,
+  .search-split {
     grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
     align-items: stretch;
   }
-  .food-split > .food-chrome {
+  .food-split > .food-chrome,
+  .search-split > .food-chrome {
     grid-column: 1 / -1;
   }
   .food-split > .pane-list,
-  .food-split > .pane-detail {
+  .food-split > .pane-detail,
+  .search-split > .pane-list,
+  .search-split > .pane-detail {
     align-self: start;
     width: 100%;
   }
-  .food-split > .pane-detail {
+  .food-split > .pane-detail,
+  .search-split > .pane-detail {
     min-height: 100%;
   }
   .pane-detail {
@@ -1090,7 +1109,8 @@ html:not(.dark) .place-picker-option.selected {
     min-height: min(28rem, 60vh);
     color: var(--muted);
   }
-  .food-split .pane-detail-empty {
+  .food-split .pane-detail-empty,
+  .search-split .pane-detail-empty {
     min-height: min(32rem, 70vh);
   }
   .search-results {
