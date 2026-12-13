@@ -30,6 +30,31 @@ MCP URL for clients: `http://<homestock-host>:3100/mcp`
 
 **Do not** publish port 3100 beyond your LAN or Tailscale. Prefer firewall rules or bind to a LAN IP only if needed.
 
+### systemd (optional)
+
+Run MCP beside the API on the HomeStock host (adjust paths/user):
+
+```ini
+# /etc/systemd/system/homestock-mcp.service
+[Unit]
+Description=HomeStock MCP (Hermes)
+After=network.target homestock-api.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/homestock/apps/mcp
+Environment=MCP_HOST=0.0.0.0
+Environment=MCP_PORT=3100
+Environment=HOMESTOCK_API_URL=http://127.0.0.1:3000/api
+ExecStart=/usr/bin/node dist/main.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Then: `systemctl enable --now homestock-mcp`
+
 ## 3. Configure Hermes
 
 On the Hermes PC, put the PAT in the environment (do not commit it):

@@ -315,6 +315,31 @@ hs_env_set() {
   fi
 }
 
+# Non-empty household-admin address. Empty is handled by the caller.
+# Requires a dotted domain and a 2+ letter TLD (admin@homestock.local is valid).
+hs_is_email() {
+  local email="$1"
+  local re='^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$'
+  [[ "$email" =~ $re ]] || return 1
+  [[ "$email" == *..* || "$email" == *.@* || "$email" == *@.* || "$email" == *. ]] && return 1
+  return 0
+}
+
+# True when a container is crash-looping rather than still starting.
+# "running" with a historical RestartCount is not a crash (resume after a bad start).
+hs_container_crashloop() {
+  local status="$1"
+  local restarts="${2:-0}"
+  if [[ "$status" == "restarting" ]]; then
+    return 0
+  fi
+  [[ "$restarts" =~ ^[0-9]+$ ]] || return 1
+  if [[ "$status" == "exited" || "$status" == "dead" ]] && (( restarts > 0 )); then
+    return 0
+  fi
+  return 1
+}
+
 # Ensure apps/api/.env MONGODB_URI uses 127.0.0.1:$host_port (create from example if needed).
 hs_set_dev_mongo_uri_port() {
   local host_port="$1"
@@ -343,3 +368,32 @@ hs_set_dev_mongo_uri_port() {
   ' "$env_file" >"$tmp"
   mv "$tmp" "$env_file"
 }
+
+# bash scripts/lib.sh — assert-only, not used when sourced.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  fail=0
+  hs_is_email "ada@example.com" || fail=1
+  hs_is_email "admin@homestock.local" || fail=1
+  hs_is_email "user.name+tag@example.co.uk" || fail=1
+  hs_is_email "" && fail=1
+  hs_is_email "not-an-email" && fail=1
+  hs_is_email "ada@" && fail=1
+  hs_is_email "@example.com" && fail=1
+  hs_is_email "ada@localhost" && fail=1
+  hs_is_email "a@b.c" && fail=1
+  hs_is_email "a..b@example.com" && fail=1
+  hs_is_email "a.@example.com" && fail=1
+  hs_container_crashloop restarting 0 || fail=1
+  hs_container_crashloop restarting 2 || fail=1
+  hs_container_crashloop exited 1 || fail=1
+  hs_container_crashloop dead 1 || fail=1
+  hs_container_crashloop running 5 && fail=1
+  hs_container_crashloop exited 0 && fail=1
+  hs_container_crashloop created 0 && fail=1
+  hs_container_crashloop "" 0 && fail=1
+  if (( fail )); then
+    echo "lib.sh self-check failed" >&2
+    exit 1
+  fi
+  echo "lib.sh self-check ok"
+fi

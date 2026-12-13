@@ -375,7 +375,7 @@ else
   else
     echo
     hs_info "About to run production setup:"
-    echo "  • Generate secrets under ./secrets (mode 600)"
+    echo "  • Generate secrets under ./secrets (directory 700, files 644)"
     echo "  • Write root .env"
     echo "  • Start mongo → replica set → app user → api + caddy"
     echo "  • Create .setup-complete"
@@ -427,6 +427,9 @@ else
   hs_ok "Production stack should be up."
   echo
   echo "  URL: https://${host}"
+  echo "  ${host} is not public DNS. On this computer add to /etc/hosts:"
+  echo "    127.0.0.1 ${host}"
+  echo "  On a phone, use this machine's LAN IP instead of 127.0.0.1."
   echo "  Super-admin email: see secrets/superadmin_email.txt"
   echo "  Super-admin password: save from secrets/initial-superadmin-password.txt"
   echo "    then: rm secrets/initial-superadmin-password.txt"

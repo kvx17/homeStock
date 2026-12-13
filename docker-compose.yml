@@ -5,14 +5,18 @@ services:
     restart: unless-stopped
     # Single-node replica set (required for multi-document transactions).
     # No host port published — only reachable on the internal Docker network.
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    # docker/mongo/entrypoint.sh copies the keyfile to mode 400, UID 999, then
+    # execs mongod --replSet rs0 --bind_ip_all --keyFile. Image CMD is ignored.
+    entrypoint: ["bash", "/opt/homestock-mongo-entrypoint.sh"]
     environment:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo_root_password
     secrets:
       - mongo_root_password
+      - mongo_keyfile
     volumes:
       - mongo_data:/data/db
+      - ./docker/mongo/entrypoint.sh:/opt/homestock-mongo-entrypoint.sh:ro
     healthcheck:
       test:
         [
@@ -108,6 +112,8 @@ networks:
 secrets:
   mongo_root_password:
     file: ./secrets/mongo_root_password.txt
+  mongo_keyfile:
+    file: ./secrets/mongo_keyfile
   mongodb_uri:
     file: ./secrets/mongodb_uri.txt
   session_secret:
